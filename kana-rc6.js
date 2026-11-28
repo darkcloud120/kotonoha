@@ -72,18 +72,23 @@ function referenceMap(rawRows,currentRows){
  return new Map([...pending].filter(([,v])=>v.length));
 }
 function combineReferenceMaps(maps){const all=new Map(),out=new Map();for(const m of maps)for(const [key,spans] of m){if(!all.has(key))all.set(key,[]);for(const span of spans){const list=all.get(key);if(!list.some(x=>x.start===span.start&&x.end===span.end&&x.reading===span.reading))list.push(span);}}for(const [key,spans] of all){const valid=spans.filter(a=>!spans.some(b=>a!==b&&a.start<b.end&&b.start<a.end));if(valid.length)out.set(key,valid.sort((a,b)=>a.start-b.start));}return out;}
+// Imported reference is authoritative where it marks a word, but should not block the remaining lookup.
+function mergeManualReferences(manual,network){const out=new Map(network);for(const [k,spans] of manual){const others=(network.get(k)||[]).filter(b=>!spans.some(a=>a.start<b.end&&b.start<a.end));out.set(k,[...spans,...others].sort((a,b)=>a.start-b.start));}return out;}
 // Count covered individual kanji, not merely lines containing at least one reading.
 function referenceCoverage(raw,map){let covered=0,total=0;const unique=new Set(raw.map(displayLyric).map(compactKanaText));for(const t of unique){const spans=mergeSpans(t,[map.get(t)||[]]);for(let i=0;i<t.length;i++){if(!kanji.test(t[i]))continue;total++;if(spans.some(s=>i>=s.start&&i<s.end))covered++;}}return total?covered/total:1;}
 function referenceRows(r){return [...parseLyrics(r.syncedLyrics||'').map(l=>l.text),...parseLyrics(r.plainLyrics||'').map(l=>l.text)];}
 async function findReference(record,g,force=false){refAbort?.abort();refAbort=null;refReadings.clear();const valid=()=>g===generation;const label=$('ref-status');const title=record?.trackName||'';const artist=originalHint(title)||record?.artistName||'';const lookupTitle=aliasesFor(title).find(t=>/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(t))||title;const url=$('ref-link');const known=titleKey(title)===titleKey('好きだから。')?'https://utaten.com/lyric/ma21063004/':normalized(title)==='psycho'&&/hakos\s*baelz|ハコス[・･ ]?ベールズ/iu.test(artist)?'https://utaten.com/lyric/hw23050921/':normalized(title)===normalized('おにけもだんす')?'https://utaten.com/lyric/mi22092863/':title==='星降る海'?'https://utaten.com/lyric/sz25120805/':title.startsWith('キラキラだとか夢だとか')?'https://utaten.com/lyric/ya17021530/':'';url.href=known||'https://www.google.com/search?'+new URLSearchParams({q:[title,artist,'歌詞 ふりがな site:utaten.com'].filter(Boolean).join(' ')});if(!title||record.demo||!lines.some(l=>readingNeeded(l.text))){label.textContent='等待日文歌曲';return;}
- const key=JSON.stringify([refKey(record),lines.map(l=>l.text)]),raw=lines.filter(l=>!l.credit).map(l=>l.text);const use=(map,status)=>{if(!valid())return;refReadings.clear();for(const [k,v] of map)refReadings.set(k,v);label.textContent=status;repaintReference();};
- try{const stored=JSON.parse(localStorage.getItem(manualRefPrefix+key)||'null');if(Array.isArray(stored)){const m=new Map(stored);use(m,`已載入自訂參考讀音 ${m.size} 句`);return;}}catch{}
+ const key=JSON.stringify([refKey(record),lines.map(l=>l.text)]),raw=lines.filter(l=>!l.credit).map(l=>l.text);
+ let manualMap=new Map();try{const stored=JSON.parse(localStorage.getItem(manualRefPrefix+key)||'null');if(Array.isArray(stored))manualMap=new Map(stored);}catch{}
+ const combined=map=>mergeManualReferences(manualMap,map);
+ const use=(map,status)=>{if(!valid())return;const merged=combined(map);refReadings.clear();for(const [k,v] of merged)refReadings.set(k,v);label.textContent=(manualMap.size?`自訂參考 ${manualMap.size} 句・`:'')+status;repaintReference();};
+ if(manualMap.size){use(new Map(),'背景補查其他讀音');if(referenceCoverage(raw,manualMap)>=1){label.textContent='已載入完整自訂參考讀音';return;}}
  if(!force){try{const saved=JSON.parse(localStorage.getItem(autoRefPrefix+key)||'null');if(saved&&Date.now()-saved.at<30*86400000&&Array.isArray(saved.map)){const m=new Map(saved.map);use(m,`已載入網路參考讀音 ${m.size} 句`);return;}}catch{}}
  if(!force&&refCache.has(key)){const m=refCache.get(key);use(m,m.size?`其他歌詞版本：已對照 ${m.size} 句`:'未找到可對照的標註版本');return;}
  const controller=new AbortController();refAbort=controller;label.textContent='正在搜尋有讀音的其他歌詞版本…';let errors=0;
  const candidates=[];const collect=records=>{for(const r of records||[]){if(titleKey(r.trackName)!==titleKey(title))continue;for(const text of [r.syncedLyrics,r.plainLyrics]){if(!text)continue;const m=referenceMap(parseLyrics(text).map(l=>l.text),raw);if(m.size)candidates.push(m);}}};
  collect([record]);const recent=searchedRecords.get(titleKey(title));if(recent&&Date.now()-recent.at<300000)collect(recent.records);
- let best=combineReferenceMaps(candidates);const coverage=()=>referenceCoverage(raw,best);
+ let best=combineReferenceMaps(candidates);const coverage=()=>referenceCoverage(raw,combined(best));
  if(best.size)use(best,`已採用網路參考讀音 ${best.size} 句，背景補查中…`);
  if((force||!recent)&&coverage()<.95){try{const v=await lyricFetch('https://lrclib.net/api/search?'+new URLSearchParams({track_name:lookupTitle}),controller.signal,4500,{reuse:!force});if(Array.isArray(v))collect(v);}catch{errors++;}}
  if(!valid()||controller.signal.aborted)return;
@@ -96,7 +101,7 @@ async function findReference(record,g,force=false){refAbort?.abort();refAbort=nu
 }
 
 function repaintReference(){for(const l of lines){if(!l.credit&&readingNeeded(l.text))renderSourceLine(l,true);}queueCenter();}
-function importReference(){if(!song||song.demo||!lines.length){$('ref-status').textContent='請先選擇歌曲';return;}const text=$('ref-text').value.trim();if(!text||text.length>30000){$('ref-status').textContent='請貼上有括號讀音的歌詞，每行一句，最多 30,000 字元。';return;}const raw=parseLyrics(text).map(l=>l.text),current=lines.filter(l=>!l.credit).map(l=>l.text),m=referenceMap(raw,current);if(!m.size){$('ref-status').textContent='沒有足夠的相符原句或括號假名，未套用。';return;}refAbort?.abort();refReadings.clear();for(const [k,v] of m)refReadings.set(k,v);let saved=true;try{localStorage.setItem(manualRefPrefix+refIdentity(),JSON.stringify([...m]));}catch{saved=false;}$('ref-status').textContent=`自訂參考讀音：已對照 ${m.size} 句${saved?'，已儲存':'，僅本次開頁'}`;$('ref-text').value='';repaintReference();}
+function importReference(){if(!song||song.demo||!lines.length){$('ref-status').textContent='請先選擇歌曲';return;}const text=$('ref-text').value.trim();if(!text||text.length>30000){$('ref-status').textContent='請貼上有括號讀音的歌詞，每行一句，最多 30,000 字元。';return;}const raw=parseLyrics(text).map(l=>l.text),current=lines.filter(l=>!l.credit).map(l=>l.text),m=referenceMap(raw,current);if(!m.size){$('ref-status').textContent='沒有足夠的相符原句或括號假名，未套用。';return;}refAbort?.abort();refReadings.clear();for(const [k,v] of m)refReadings.set(k,v);let saved=true;try{localStorage.setItem(manualRefPrefix+refIdentity(),JSON.stringify([...m]));}catch{saved=false;}$('ref-status').textContent=`自訂參考讀音：已對照 ${m.size} 句${saved?'，已儲存':'，僅本次開頁'}`;$('ref-text').value='';repaintReference();if(saved)findReference(song,generation);}
 
 // Rich-text paste supports standard ruby and common .ruby/.rb/.rt markup.
 // Never mount the pasted HTML; extract text only from an inert template.

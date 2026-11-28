@@ -79,3 +79,25 @@ body.provisional-match #track-status{color:var(--accent)}
  .focus-mode .reader-toolbar{gap:4px}
  .focus-mode .offset{gap:6px}
 }
+
+/* 1.0.6: narrow-screen focus toolbar, no split exit label. */
+@media(max-width:720px){
+ .focus-mode .player .track{display:grid;grid-template-columns:36px minmax(0,1fr) 36px 36px;gap:8px;align-items:center}
+ .focus-mode .track .cover{width:36px;height:36px;grid-column:1;grid-row:1}
+ .focus-mode .player .track-info{min-width:0;grid-column:2;grid-row:1;overflow:hidden}
+ .focus-mode .track h1{font-size:clamp(16px,4.4vw,21px);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+ .focus-mode .track-info .muted{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:2px 0 0}
+ .focus-mode .track #sync-tag{display:none}
+ .focus-mode .track #favorite{grid-column:3;grid-row:1}
+ .focus-mode .track #focus{grid-column:4;grid-row:1}
+ .focus-mode .track .icon-btn{width:36px;height:36px;min-width:0;padding:0;white-space:nowrap;display:grid;place-items:center;line-height:1;font-size:19px}
+ .focus-mode .reader-tools{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:7px 0}
+ .focus-mode .reader-toolbar{grid-column:1;grid-row:1;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+ .focus-mode .reader-title{grid-column:1;grid-row:2;min-height:0;justify-content:flex-end}
+ .focus-mode .reader-tools .mode-switch{gap:7px;flex-wrap:wrap}
+ .focus-mode .reader-tools button{min-height:35px;padding:6px 10px;font-size:12px;white-space:nowrap}
+ .focus-mode #confirm-match{grid-column:1;grid-row:auto}
+ .focus-mode .reader-options[open]{top:100%;max-height:46dvh}
+ .focus-mode .offset{flex-wrap:wrap;gap:8px}
+}
+@media(max-width:360px){.focus-mode .reader-tools button{padding-inline:7px;font-size:11px}.focus-mode .reader-toolbar{gap:6px}}

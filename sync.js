@@ -49,10 +49,17 @@ function legacyTitleQueries(t,artist=''){
 // Structural candidates: preserve slashes in actual names and keep the original as fallback.
 function titleQueries(t,artist=''){
  const raw=String(t||'').normalize('NFKC').trim();
- const promo=/^(?:original(?:\s*(?:mv|pv|song|music video))?|official(?:\s*(?:mv|pv|video))?|オリジナル曲|歌ってみた|cover|mv|pv|lyrics? video|music video)$/iu;
+ const promo=/^(?:original(?:\s*(?:mv|pv|song|music video))?|official(?:\s*(?:mv|pv|video))?|オリジナル(?:曲|MV)?|歌ってみた|cover|mv|pv|lyrics? video|music video|歌唱|original song)$/iu;
  const isPromo=v=>promo.test(v.trim())||v.trim().split(/\s*[/|｜・]\s*/u).every(x=>x&&promo.test(x));
- const cleaned=raw.replace(/[【\[（(]([^】\]）)]+)[】\]）)]/gu,(m,v)=>isPromo(v)?' ':m).trim();
+ const cleaned=raw.replace(/[【\[（(]([^】\]）)]+)[】\]）)]/gu,(m,v)=>isPromo(v)?' ':m).replace(/\s*(?:歌ってみた|covered by|cover by)\s*[:：]?\s*$/iu,'').trim();
  const out=[],add=x=>{x=trimFeature(String(x||'').trim()).replace(/\s+歌ってみた.*$/u,'').trim();if(!x||promo.test(x)||artistMatches(x,artist))return;for(const v of [...aliasesFor(x),x])if(!out.some(y=>normalized(y)===normalized(v)))out.push(v);};
+ // Decorative cover separators are not part of the song when the other side identifies the channel.
+ const coverCredit=/cover|歌ってみた|翻唱/iu.test(raw);
+ const decorative=cleaned.split(/\s+[♡♥❤✦✧×]\s+/u);
+ if(decorative.length>1){const tail=decorative.slice(1).join(' ');const who=tail.split(/[&＆×、・/]/u)[0].trim();if(coverCredit||artistMatches(who,artist)||artistMatches(tail,artist))add(decorative[0]);}
+ // A quoted title followed by cover credits, even without whitespace.
+ const leading=cleaned.match(/^[「『《〈]([^」』》〉]+)[」』》〉]/u);if(leading)add(leading[1]);
+
  // Prefer the explicit Japanese original inside parentheses when the outer title is localized.
  const localized=cleaned.match(/^([^()]+?)\s*\(([^()]+)\)(?=\s*(?:[/|]|$))/u);
  if(localized&&/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(localized[2])&&!/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(localized[1])&&!artistMatches(localized[2],artist))add(localized[2].trim());
