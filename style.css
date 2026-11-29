@@ -101,3 +101,9 @@ body.provisional-match #track-status{color:var(--accent)}
  .focus-mode .offset{flex-wrap:wrap;gap:8px}
 }
 @media(max-width:360px){.focus-mode .reader-tools button{padding-inline:7px;font-size:11px}.focus-mode .reader-toolbar{gap:6px}}
+
+/* 1.0.8: explicit loading state and compact source metadata */
+.lyric-info{border:1px solid var(--edge);border-radius:11px;padding:9px 12px;background:#11131e55;font-size:12px;overflow-wrap:anywhere}
+.lyric-info-heading{font-weight:650;color:var(--accent);margin-bottom:4px}.lyric-info-heading span{font-weight:400;color:var(--muted);margin-left:8px}
+.lyric-info dl{margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 12px}.lyric-info dl div{min-width:0}.lyric-info dt{color:var(--muted);font-size:11px}.lyric-info dd{margin:0;color:var(--text);font-variant-numeric:tabular-nums}
+.focus-mode .lyric-info{display:none!important}.search-spinner{width:28px;height:28px;border:3px solid var(--edge);border-top-color:var(--accent);border-radius:50%;margin:0 auto 4px;animation:lyric-spin .85s linear infinite}.lyric-empty p{margin:0}@keyframes lyric-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.search-spinner{animation:none}}@media(max-width:720px){.lyric-info dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 9px}}
