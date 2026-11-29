@@ -8,7 +8,7 @@ function songIdentity(s){return JSON.stringify([s.videoId||'',s.title,s.artist])
 function mappingKey(k){return 'kotonoha.v3.map.'+k;}
 function getMapping(k){try{return JSON.parse(localStorage.getItem(mappingKey(k))||'null');}catch{return null;}}
 function putMapping(k,m){try{localStorage.setItem(mappingKey(k),JSON.stringify(m));}catch{}}
-const autoCacheKey='kotonoha.v104.autoCache';
+const autoCacheKey='kotonoha.v109.autoCache';
 function readAutoCache(k){try{const e=JSON.parse(localStorage.getItem(autoCacheKey)||'{}')[k];if(e&&Date.now()-e.at<30*86400000)return e.record;}catch{}}
 function writeAutoCache(k,record,s,queries){if(!chooseAutoRecord([record],s,queries,{strict:true}))return;try{const data=JSON.parse(localStorage.getItem(autoCacheKey)||'{}');data[k]={record,at:Date.now()};const keys=Object.keys(data).sort((a,b)=>data[b].at-data[a].at);for(const x of keys.slice(40))delete data[x];localStorage.setItem(autoCacheKey,JSON.stringify(data));}catch{}}
 function disableAutoSync(){auto.checked=false;changeAuto();}
@@ -46,12 +46,25 @@ function legacyTitleQueries(t,artist=''){
  for(const v of [...strong,...weak])for(const x of [...aliasesFor(v),v]){const n=normalized(x);if(!n||seen.has(n)||promo.test(x)||junk.test(x)||artistLike(x))continue;seen.add(n);out.push(x);}
  return out.slice(0,6);
 }
+// Remove explicit tie-in advertising, not a quoted song after a show title.
+function stripTieIn(t){
+ const promoTail=/(?:OP|ED)\s*(?:テーマ|主題歌|曲)|(?:^|[^a-z])(?:OP|ED)(?=$|[^a-z])|オープニング|エンディング|主題歌|挿入歌|theme\s*song/iu;
+ const showStart=/(?:TV\s*アニメ|テレビアニメ|TV\s*anime|アニメ|映画|ドラマ)/iu;
+ let v=t.replace(/\s*\(([^()]*)\)\s*/gu,(m,inner)=>showStart.test(inner)&&promoTail.test(inner)?' ':m);
+ v=v.replace(/\s*[【\[]([^】\]]*)[】\]]\s*/gu,(m,inner)=>showStart.test(inner)&&promoTail.test(inner)?' ':m);
+ // For a trailing explicit tie-in, keep the preceding song and performer text.
+ const tail=v.match(/(?:\s+|\s*[/|]\s*)(?=(?:TV\s*アニメ|テレビアニメ|TV\s*anime|アニメ|映画|ドラマ)\s*[「『])/iu);
+ if(tail&&tail.index>0&&promoTail.test(v.slice(tail.index))&&!/^[\s【\[】\]MVpv]*$/iu.test(v.slice(0,tail.index)))v=v.slice(0,tail.index);
+ // An explicit anime-first title may still contain the real quoted song after OP/ED.
+ v=v.replace(/^(?:TV\s*アニメ|テレビアニメ|TV\s*anime|アニメ|映画|ドラマ)\s*[「『][^」』]+[」』]\s*(?:の)?\s*(?:(?:OP|ED)\s*(?:テーマ|主題歌|曲)?|オープニング(?:テーマ|主題歌)?|エンディング(?:テーマ|主題歌)?|主題歌)\s*[:：]?\s*(?=[「『])/iu,'');
+ return v.trim();
+}
 // Structural candidates: preserve slashes in actual names and keep the original as fallback.
 function titleQueries(t,artist=''){
  const raw=String(t||'').normalize('NFKC').trim();
  const promo=/^(?:original(?:\s*(?:mv|pv|song|music video))?|official(?:\s*(?:mv|pv|video))?|オリジナル(?:曲|MV)?|歌ってみた|cover|mv|pv|lyrics? video|music video|歌唱|original song)$/iu;
  const isPromo=v=>promo.test(v.trim())||v.trim().split(/\s*[/|｜・]\s*/u).every(x=>x&&promo.test(x));
- const cleaned=raw.replace(/[【\[（(]([^】\]）)]+)[】\]）)]/gu,(m,v)=>isPromo(v)?' ':m).replace(/\s*(?:歌ってみた|covered by|cover by)\s*[:：]?\s*$/iu,'').trim();
+ const cleaned=stripTieIn(raw.replace(/[【\[（(]([^】\]）)]+)[】\]）)]/gu,(m,v)=>isPromo(v)?' ':m).trim()).replace(/\s*(?:歌ってみた|covered by|cover by)\s*[:：]?\s*$/iu,'').trim();
  const out=[],add=x=>{x=trimFeature(String(x||'').trim()).replace(/\s+歌ってみた.*$/u,'').trim();if(!x||promo.test(x)||artistMatches(x,artist))return;for(const v of [...aliasesFor(x),x])if(!out.some(y=>normalized(y)===normalized(v)))out.push(v);};
  // Decorative cover separators are not part of the song when the other side identifies the channel.
  const coverCredit=/cover|歌ってみた|翻唱/iu.test(raw);
@@ -71,7 +84,7 @@ function titleQueries(t,artist=''){
  if(quotes.length&&!/(?:TV\s*アニメ|主題歌|オープニング|エンディング)/iu.test(cleaned.slice(0,quotes[0].index)))add(quotes[0][1]);
  // Only split tight slash when the trailing portion looks like the uploader or a cover credit.
  const slash=cleaned.match(/^(.+?)\s+\/\s+(.+)$/u)||cleaned.match(/^(.+)\/([^/]+)$/u);
- if(slash){const tail=slash[2].replace(/\s*\(?cover\)?\s*$/iu,'').trim();const known=/^(?:白上フブキ|夏色まつり|星街すいせい|結城さくな|百鬼あやめ)$/u.test(tail);if(known||artistMatches(tail,artist)||/cover|歌ってみた/iu.test(slash[2])||/\s\/\s/u.test(cleaned)){const left=slash[1].trim();const par=left.match(/^(.+?)\s*\(([^()]+)\)$/u);if(par&&!promo.test(par[2]))add(par[1]);add(left);}}
+ if(slash){const tail=slash[2].replace(/\s*\(?cover\)?\s*$/iu,'').trim();const known=/^(?:白上フブキ|夏色まつり|星街すいせい|結城さくな|百鬼あやめ)$/u.test(tail);if(known||artistMatches(tail,artist)||artistMatches(tail.split(/\s*feat\.?\s*/iu)[0],artist)||/cover|歌ってみた/iu.test(slash[2])||/\s\/\s/u.test(cleaned)){const left=slash[1].trim();const par=left.match(/^(.+?)\s*\(([^()]+)\)$/u);if(par&&!promo.test(par[2]))add(par[1]);add(left);}}
  // A parenthetical original artist on a cover is a separate candidate.
  const parent=cleaned.match(/^([^()]+?)\s*\(([^()]+)\)(?:\s*\/|\s*$)/u);if(parent&&!promo.test(parent[2]))add(parent[1]);
  for(const x of legacyTitleQueries(cleaned,artist))add(x);
@@ -85,7 +98,7 @@ function artistKey(a){const n=normalized(cleanArtist(a));const group=artistAlias
 function artistMatches(a,b){a=artistKey(a);b=artistKey(b);return !!a&&!!b&&(a===b||(Math.min(a.length,b.length)>=5&&(a.includes(b)||b.includes(a))));}
 function trustedHint(s,queries){const hint=originalHint(queries[0]||'')||(titleKey(queries[0])===titleKey('オレンジ')&&/四月は君の嘘/iu.test(s.title)?'7!!':'');if(!hint)return '';if(titleKey(queries[0])==='supernova'&&!/白上フブキ|fubuki/iu.test(s.title+' '+s.artist))return '';if(titleKey(queries[0])==='henceforth'&&!/cover|歌ってみた|orangestar|結城さくな|sakuna/iu.test(s.title+' '+s.artist))return '';if(titleKey(queries[0])==='king'&&!/cover|歌ってみた|kanaria|カナリア|百鬼あやめ|nakiri ayame/iu.test(s.title+' '+s.artist))return '';const group=aliasesFor(queries[0]);if(!group.length)return hint;const raw=[s.title,...(Array.isArray(s.titleHints)?s.titleHints.filter(x=>typeof x==='string').slice(0,4):[])].map(normalized);const canonical=normalized(group[0]);return artistMatches(s.artist,hint)||raw.some(t=>t.includes(canonical)||group.slice(1).some(a=>/[\p{Script=Han}]/u.test(a)&&t.includes(normalized(a))))?hint:'';}
 function artistCandidates(s,queries){
- const raw=String(s.title||'').normalize('NFKC').replace(/\s*\(\s*official\s*\)\s*$/iu,''), channel=cleanArtist(s.artist), out=[];
+ const raw=stripTieIn(String(s.title||'').normalize('NFKC')).replace(/\s*\(\s*official\s*\)\s*$/iu,''), channel=cleanArtist(s.artist), out=[];
  const add=x=>{x=cleanArtist(x);if(x&&x.length<=100&&!out.some(y=>normalized(y)===normalized(x)))out.push(x);};
  const parts=raw.replace(/[【\[][^】\]]*(?:MV|music video|official|cover|歌ってみた|配信中)[^】\]]*[】\]]/giu,' ').split(/\s*[|｜]+\s*|\s+[-–—/]\s+/u).map(x=>x.trim()).filter(Boolean);
  const first=normalized(queries[0]);

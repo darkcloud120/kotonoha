@@ -107,3 +107,14 @@ body.provisional-match #track-status{color:var(--accent)}
 .lyric-info-heading{font-weight:650;color:var(--accent);margin-bottom:4px}.lyric-info-heading span{font-weight:400;color:var(--muted);margin-left:8px}
 .lyric-info dl{margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 12px}.lyric-info dl div{min-width:0}.lyric-info dt{color:var(--muted);font-size:11px}.lyric-info dd{margin:0;color:var(--text);font-variant-numeric:tabular-nums}
 .focus-mode .lyric-info{display:none!important}.search-spinner{width:28px;height:28px;border:3px solid var(--edge);border-top-color:var(--accent);border-radius:50%;margin:0 auto 4px;animation:lyric-spin .85s linear infinite}.lyric-empty p{margin:0}@keyframes lyric-spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.search-spinner{animation:none}}@media(max-width:720px){.lyric-info dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 9px}}
+
+/* 1.0.9 local theme preference; fixed colors never get overwritten by cover sampling. */
+:root{--theme-hue:var(--art-hue,265);--theme-sat:65%;--accent:hsl(var(--theme-hue) var(--theme-sat) 80%);--theme-soft:hsl(var(--theme-hue) 22% 23%);--theme-deep:hsl(var(--theme-hue) 16% 16%)}
+body{background:radial-gradient(ellipse at 65% -10%,hsl(var(--theme-hue) 24% 24%) 0,transparent 55%),var(--bg)}
+.line.active,.focus-mode .line.active{background:linear-gradient(100deg,var(--theme-soft),var(--theme-deep));color:var(--text);border-left-color:var(--accent)}
+.track .cover{background:linear-gradient(135deg,var(--accent),hsl(var(--theme-hue) 22% 42%))}.translate-action{background:var(--theme-deep);border-color:var(--accent);color:var(--accent)}
+.mode-switch button[aria-pressed=true]{box-shadow:0 2px 0 hsl(var(--theme-hue) 35% 50%)}
+.theme-settings{margin:12px 0;padding-top:8px;border-top:1px solid var(--edge)}.theme-settings h3{font-size:13px;margin:0 0 6px}.theme-settings #theme-choices{display:flex;flex-wrap:wrap;gap:6px}.theme-settings button{display:inline-flex;gap:5px;align-items:center;font-size:12px;min-height:36px;padding:6px 9px}.theme-settings button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--theme-soft)}.theme-settings i{width:11px;height:11px;border-radius:50%;background:var(--swatch);flex-shrink:0}
+[data-theme-choice=violet]{--swatch:#c3b4ff}[data-theme-choice=blue]{--swatch:#9dd7ff}[data-theme-choice=pink]{--swatch:#f7b4d0}[data-theme-choice=mint]{--swatch:#a1e4ce}[data-theme-choice=amber]{--swatch:#f5cd94}[data-theme-choice=gray]{--swatch:#c9ced8}
+.brand-home small{white-space:nowrap}.header-actions{flex-shrink:0}.header-actions button{white-space:nowrap}
+@media(max-width:720px){.header-actions{gap:6px}.header-actions button{font-size:12px;padding:7px 9px}.brand-home small{font-size:9px;letter-spacing:.045em}.brand{min-width:0}.brand-home{min-width:0}}
