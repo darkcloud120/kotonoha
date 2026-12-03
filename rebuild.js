@@ -12,7 +12,7 @@ $('rebuild-song').onclick=async()=>{
  const oldText=lyricTexts(),oldValues=lines.filter(l=>l.text).map(l=>l.zh?.textContent||''),oldProfile={name:versionName,rate,duration:versionDuration,lrc:customLrc,offset};
  let completedGen=null;
  try{
-  readerNote('重製：重新搜尋歌詞…');const {records}=await searchSources(source,queries,controller.signal,m=>{if(valid())readerNote('重製：'+m);});if(!valid())return;
+  readerNote('重製：重新搜尋歌詞…');const {records}=await searchSources(source,queries,controller.signal,m=>{if(valid())readerNote('重製：'+m);},{allowSaved:false});if(!valid())return;
   resultsList(records);const choice=displayChoice(records,source,queries);const record=choice?.record;if(!record){readerNote('未找到新歌詞；舊資料保留。');return;}
   const rows=parseLyrics(record.syncedLyrics||record.plainLyrics||'');const same=JSON.stringify(rows.map(x=>x.text).filter(Boolean))===JSON.stringify(oldText);
   if(!rows.some(l=>l.text)){readerNote('新歌詞為空；舊資料保留。');return;}

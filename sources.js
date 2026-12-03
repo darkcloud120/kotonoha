@@ -12,7 +12,7 @@ const searchedRecords=new Map();
 const lyricResponses=new Map();
 function rememberSearchRecords(queries,records){for(const q of queries){searchedRecords.set(titleKey(q),{at:Date.now(),records:records.filter(r=>titleKey(r.trackName)===titleKey(q))});}while(searchedRecords.size>40)searchedRecords.delete(searchedRecords.keys().next().value);}
 async function lyricFetch(url,signal,ms,{reuse=false}={}){if(signal?.aborted)throw new DOMException('Aborted','AbortError');const saved=lyricResponses.get(url);if(reuse&&saved&&Date.now()-saved.at<120000)return saved.data;const lr=new URL(url).hostname==='lrclib.net';if(lr&&Date.now()<lrCooldown)throw Error('LRCLIB 暫時限流，稍後重試');const ctrl=new AbortController(),abort=()=>ctrl.abort();signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();const timer=setTimeout(abort,ms);try{const res=await fetch(url,{signal:ctrl.signal});if(lr&&res.status===429){const h=res.headers.get('Retry-After'),n=h&&/^\d+$/.test(h)?Number(h)*1000:Date.parse(h)-Date.now();lrCooldown=Date.now()+Math.max(30000,Number.isFinite(n)?n:60000);}if(res.status===404)return null;if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();lyricResponses.set(url,{at:Date.now(),data});while(lyricResponses.size>60)lyricResponses.delete(lyricResponses.keys().next().value);return data;}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}}
-async function searchSources(s,queries,signal,onStatus=()=>{}){
+async function searchSources(s,queries,signal,onStatus=()=>{},{allowSaved=true}={}){
  const records=new Map(),errors=[];
  const add=r=>{if(r?.syncedLyrics&&!hasTimedLyrics(r)){r={...r,plainLyrics:r.plainLyrics||parseLyrics(r.syncedLyrics).map(x=>x.text).join('\n'),syncedLyrics:null};}if(r&&(r.syncedLyrics||r.plainLyrics)){const key=JSON.stringify([sourceName(r),r.id??null,r.trackName,r.artistName,r.duration,r.syncedLyrics||'',r.plainLyrics||'']);records.set(key,r);}};
  const alive=()=>{if(signal?.aborted)throw new DOMException('Aborted','AbortError');};
@@ -24,9 +24,11 @@ async function searchSources(s,queries,signal,onStatus=()=>{}){
  const lq=params=>({name:'LiriQo',url:'https://api.liriqo-alfarrizi.my.id/v1/lyrics?'+new URLSearchParams(params),ms:8000,convert:data=>liriqoRecords(data,queries)});
  async function phase(tasks){alive();const c=new AbortController();const abort=()=>c.abort();signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();let timer,closed=false;
   try{await new Promise(resolve=>{let left=tasks.length;const done=()=>{if(closed)return;closed=true;clearTimeout(timer);c.abort();resolve();};c.signal.addEventListener('abort',done,{once:true});if(!left||c.signal.aborted){done();return;}
-   for(const t of tasks)(async()=>{try{const data=await lyricFetch(t.url,c.signal,t.ms);if(!closed)t.convert(data).forEach(add);}catch(e){if(!closed)errors.push(t.name+': '+e.message);}finally{if(closed)return;if(--left===0)done();else if(strict()&&!timer)timer=setTimeout(()=>{if(strict())done();else timer=null;},180);}})();});}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);c.abort();}alive();}
+   for(const t of tasks)(async()=>{try{const data=await (t.run?t.run(c.signal):lyricFetch(t.url,c.signal,t.ms));if(!closed)t.convert(data).forEach(add);}catch(e){if(!closed)errors.push(t.name+': '+e.message);}finally{if(closed)return;if(--left===0)done();else if(strict()&&!timer)timer=setTimeout(()=>{if(strict())done();else timer=null;},180);}})();});}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);c.abort();}alive();}
  onStatus('快速搜尋歌名與原唱…');
  const first=[lr({track_name:title})];if(primary)first.push(lr({track_name:title,artist_name:primary}));
+ if(allowSaved&&typeof localSongCandidates==='function'){const local=localSongCandidates(s,queries);local.forEach(add);if(strict())return finish();}
+ if(allowSaved&&typeof sharedSongTask==='function'){const shared=sharedSongTask(s,queries);if(shared)first.push(shared);}
  await phase(first);if(strict()||(best()&&hasTimedLyrics(best())))return finish();
  onStatus('比對其他歌名及備用曲庫…');
  const alt=queries.find(q=>normalized(q)!==normalized(title)&&titleKey(q)===titleKey(title));
@@ -34,6 +36,7 @@ async function searchSources(s,queries,signal,onStatus=()=>{}){
  await phase(second);if(best())return finish();
  // One final provider query only, no burst of redundant queries on a 429.
  if(/^[\w-]{11}$/.test(s.videoId||'')&&!best())await phase([lq({v:s.videoId,fast:'1',...durationParam})]);if(best())return finish();
+ if(s.source==='android'&&primary&&!all().some(r=>queries.some(q=>titleKey(q)===titleKey(r.trackName))))await phase([lq({Q:title,fast:'1',...durationParam})]);if(best())return finish();
  if(primary&&!all().some(r=>titleKey(r.trackName)===titleKey(title)))await phase([{name:'lyrics.ovh',url:'https://api.lyrics.ovh/v1/'+encodeURIComponent(primary)+'/'+encodeURIComponent(title),ms:3500,convert:d=>typeof d?.lyrics==='string'&&d.lyrics.trim()?[{trackName:title,artistName:primary,source:'lyrics.ovh',plainLyrics:d.lyrics.trim()}]:[]}]);
  return finish();
 }
