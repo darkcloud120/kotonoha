@@ -1,3 +1,13 @@
+# ことのは 1.1.1 — 免密碼共用翻譯
+
+- 部署 `kotonoha-worker-1.1.1.txt` 到原本的 Worker，保留所有原變數與 LYRICS_CACHE。
+- 確認 `public-config.js` 的 KOTO_PUBLIC_WORKER 是原本使用的 Worker HTTPS 網址。預設為先前提供的 kotonoha.jonas8787123.workers.dev；若不同，改為正確網址。此檔案不可含私人密碼或 API 金鑰。
+- Cloudflare Worker Settings → Variables and secrets，新增文字變數 `PUBLIC_TRANSLATIONS`，值 `true`，儲存部署。只有確定已有的翻譯皆有權公開時才啟用。設 `false` 或刪除變數可關閉公開讀取（不能撤回已被他人保存的內容）。
+- 網站上傳本 ZIP 全部檔案。訪客保留「僅已有」，不用設定 Worker、密碼或私人歌詞庫；載入相同歌詞原文及行序即可讀取既有 KV 翻譯。若來源不同、未確認候選或還沒同步，則可能沒有共用翻譯。訪客本機已有翻譯優先保留。
+- 公開路徑 `/public-translation` 只接受 SHA-256 雜湊，不提供歌曲索引、列出資料或任何寫入/付費權限。所有私人路徑仍需原 ACCESS_TOKEN。CORS 不是身分驗證；公開端點任何人都可查詢已知雜湊。KV 讀取與 Worker 請求仍計額度，可依 Cloudflare 方案另設速率限制。
+- 既有已同步翻譯不必重翻或重傳；若只存在本機，管理者可按「同步舊的 AI 翻譯快取到雲端」。未同步的私人歌詞索引、播放資料、收藏、手動翻譯不會被此公開端點列出或開放。
+- Android APK、擴充功能不需更新。
+
 # ことのは 1.1.0 更新
 
 - 手機與電腦共用私人歌詞快取（選用）：另部署 1.1.0 Worker，保留既有四個變數及 LYRICS_CACHE。兩台裝置使用相同 Worker/密碼，啟用「私人跨裝置歌詞快取」；電腦按「同步此裝置既有歌曲到雲端」，如有舊翻譯再按原本的翻譯同步按鈕。
