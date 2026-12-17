@@ -177,7 +177,7 @@ function legacyTitleQueries(t, artist = '') {
   const clean = raw
     .split(/\s*[／/|｜-]?\s*(?=(?:TV\s*アニメ|テレビアニメ|TV\s*anime|アニメ[「『]))/iu)[0]
     .replace(/[【\[（(]([^】\]）)]+)[】\]）)]/gu, (m, v) =>
-      promo.test(v.trim()) || junk.test(v) || /^(?:covered?\s+by|feat\.?)/iu.test(v) ? ' ' : m
+      promo.test(v.trim()) || junk.test(v) || /^(?:cover(?:ed)?\s+by|feat\.?)/iu.test(v) ? ' ' : m
     )
     .replace(/\s*(?:covered\s+by|cover\s+by).*$/iu, '')
     .trim();
@@ -256,7 +256,95 @@ function stripTieIn(t) {
   return v.trim();
 }
 // Structural candidates: preserve slashes in actual names and keep the original as fallback.
+// Preserve historical titleKey() for shared cache keys. Only the search path
+// interprets compact feat. credits, which are common on Music and studio releases.
+function withoutCredits(value) {
+  return String(value || '')
+    .normalize('NFKC')
+    .replace(/\s*[(【\[]\s*(?:feat(?:uring)?|ft)(?:\.\s*|\s+)[^)】\]]+[)】\]]/giu, ' ')
+    .replace(/(?<![a-z0-9])(?:feat(?:uring)?|ft)(?:\.\s*|\s+).+$/iu, '')
+    .trim();
+}
+function searchTitleKey(value) {
+  return titleKey(withoutCredits(value) || value);
+}
+function differentEdition(a, b) {
+  const edition = (v) =>
+    String(v || '')
+      .normalize('NFKC')
+      .toLowerCase()
+      .match(
+        /(?:^|[\s(\[【\-/])(?:instrumental|off\s*vocal|karaoke|カラオケ|弾き語り|アコースティック|acoustic|live|ライブ|remix|リミックス|shorts?|sped[ -]?up|slowed|tv\s*(?:size|ver\.?))(?=$|[\s)\]】.\-/])/iu
+      )?.[0]
+      .replace(/[\s(\[【\-/]/gu, '') || '';
+  const left = edition(a),
+    right = edition(b);
+  return left !== right && !!(left || right);
+}
+function featuredArtist(value, name) {
+  const key = artistKey(name);
+  if (!key || key.length < 3) return false;
+  const credit = String(value || '')
+    .normalize('NFKC')
+    .match(/(?<![a-z0-9])(?:feat(?:uring)?|ft)(?:\.\s*|\s+)([^)】\]|/]+)/iu);
+  return !!credit && credit[1].split(/\s*(?:[,&、×]|\band\b)\s*/iu).some((a) => artistKey(a) === key);
+}
+function cleanupVideoTitle(raw) {
+  // Keep unknown brackets: 【推しの子】 and hashtags can be part of the song.
+  const promo =
+    /^(?:(?:(?:official|original|公式|オリジナル)\s*)?(?:mv|pv|audio|music\s*video|lyrics?(?:\s*video)?|video|song|楽曲|曲)|歌ってみた|cover(?:ed)?(?:\s+by\s*.+)?|中(?:日|英|日英)?(?:文|雙語)?(?:字幕|歌詞)|(?:繁中|繁體中文|日文|日中|中文)(?:歌詞|字幕)|歌詞付[き]?|cc字幕|期間限定(?:公開)?|[48]k|フル(?:ver\.?)?|#\S+\s+(?:original|cover|mv))$/iu;
+  let t = stripTieIn(raw.normalize('NFKC'))
+    .replace(/[【\[(]([^】\]()]+)[】\])]/gu, (tag, label) => (promo.test(label.trim()) ? ' ' : tag))
+    .replace(
+      /(?:\s*[|/–—-]\s*|\s+|(?<=[」』》〉]))(?:cover(?:ed)?\s+by|歌ってみた(?:よ)?(?:\s*by)?)\s*.*$/iu,
+      ''
+    )
+    .replace(
+      /(?:\s+[|/–—-]?\s*|[|/])(?:official\s+)?(?:music\s*video|lyrics?\s*video|official\s*audio|歌詞付き|mv|pv)\s*$/iu,
+      ''
+    )
+    .trim();
+  // A bracketed production credit preceding a song is metadata only when
+  // other credit markers are present, or the label is an explicit channel tag.
+  const credit = /(?:\bfeat\.|\bft\.|\bMV\b|歌ってみた|cover|字幕)/iu.test(raw);
+  if (credit)
+    t = t.replace(/^【(?:HoneyWorks|ホロライブ|hololive|[^】]+(?:公式|チャンネル))】\s*(?=\S)/iu, '');
+  t = withoutCredits(t)
+    .replace(/\s*[(][^()]*\s[×&]\s[^()]*[)]\s*$/u, (m) => (t.includes('/') ? '' : m))
+    .trim();
+  return t;
+}
 function titleQueries(t, artist = '') {
+  const raw = String(t || '').trim();
+  const cleaned = cleanupVideoTitle(raw);
+  if (!cleaned) return structuralTitles(raw, artist);
+  const out = [];
+  const add = (v) => {
+    const key = normalized(v);
+    if (key && !out.some((q) => normalized(q) === key)) out.push(v);
+  };
+  // A fullwidth slash with credits is much stronger evidence than an ASCII slash.
+  // An explicit artist on the left reverses the order.
+  const parts = cleaned.match(/^([^/]+?)\s*\/\s*([^/]+)$/u);
+  const marked = raw.includes('／') && /【|字幕|cover|歌ってみた|\s[×&]\s/iu.test(raw);
+  if (parts && !/^[a-z0-9]$/iu.test(parts[1])) {
+    const right = parts[2].replace(/\s*【[^】]+】\s*$/u, '').trim();
+    const left = parts[1].trim();
+    const isCredit = (x) => artistMatches(x, artist) || indexedArtists.has(normalized(cleanArtist(x)));
+    const first =
+      isCredit(left) && !isCredit(right)
+        ? right
+        : (marked || isCredit(right)) && !isCredit(left)
+          ? left
+          : '';
+    if (first) structuralTitles(first, artist).forEach(add);
+  }
+  structuralTitles(cleaned, artist, raw).forEach(add);
+  // The unmodified parser remains a fallback for ambiguous boundaries.
+  if (cleaned !== raw.normalize('NFKC') && !out.length) structuralTitles(raw, artist).forEach(add);
+  return out.slice(0, 8);
+}
+function structuralTitles(t, artist = '', original = t) {
   const raw = String(t || '')
     .normalize('NFKC')
     .trim();
@@ -283,7 +371,7 @@ function titleQueries(t, artist = '') {
         if (!out.some((y) => normalized(y) === normalized(v))) out.push(v);
     };
   // Decorative cover separators are not part of the song when the other side identifies the channel.
-  const coverCredit = /cover|歌ってみた|翻唱/iu.test(raw);
+  const coverCredit = /cover|歌ってみた|翻唱/iu.test(original);
   // Preserve spaced initialisms such as W / X / Y. A slash can also
   // delimit credits, but only split a tight slash with evidence of a cover.
   const initials = cleaned.match(/^([a-z0-9](?:\s*\/\s*[a-z0-9]){2,})(?=$|\s+\/\s+|\s+[-|])/iu);
@@ -377,9 +465,13 @@ const artistAliases = [
   ['博衣こより', 'Hakui Koyori', 'Koyori'],
   ['音乃瀬奏', 'Otonose Kanade', 'Kanade'],
   ['ハコス・ベールズ', 'Hakos Baelz', 'Baelz'],
-  ['いろはにほへっと あやふぶみ', 'Irohanihohetto Ayafubumi'],
+  ['いろはにほへっと あやふぶみ', 'Irohanihohetto Ayafubumi', 'AyaFubuMi'],
   ['ナナヲアカリ', 'Nanao Akari', 'Nana Akari', 'NANAWOAKARI', 'Nanaoakari'],
   ['DECO*27', 'DECO27'],
+  ['ウォルピスカーター', 'Wolpis Carter'],
+  ['結束バンド', 'Kessoku Band'],
+  ['高橋洋子', 'Yoko Takahashi'],
+  ['紫咲シオン', 'Murasaki Shion', 'Shion Ch. 紫咲シオン'],
   ['ピノキオピー', 'PinocchioP', 'ピノキオピー PINOCCHIOP'],
   ['ユイカ', 'Yuika', '『ユイカ』'],
   ['湊あくあ', 'Minato Aqua', 'Aqua Ch. 湊あくあ'],
@@ -508,22 +600,32 @@ function qualityOf(r) {
   return q;
 }
 function prepareRanking(s, queries) {
-  const names = queries.map(titleKey),
+  const names = queries.map(searchTitleKey),
     artists = artistCandidates(s, queries),
     original = trustedHint(s, queries);
   const cover = /cover|歌ってみた|翻唱/iu.test(s.title);
   const scores = new WeakMap();
   return (r) => {
     if (scores.has(r)) return scores.get(r);
-    const title = titleKey(r.trackName || r.name),
+    const title = searchTitleKey(r.trackName || r.name),
       titleRank = names.indexOf(title),
       exact = !!title && titleRank >= 0;
     const direct = artistMatches(s.artist, r.artistName);
+    // A featured singer alone cannot establish a match. Require a close
+    // runtime and primary title, and never elevate this to a strict cache hit.
+    const feature =
+      titleRank === 0 &&
+      featuredArtist(r.trackName, s.artist) &&
+      Number(s.duration) > 0 &&
+      Number(r.duration) > 0 &&
+      Math.abs(s.duration - r.duration) <= 5;
     const sameArtist = direct || artists.some((a) => artistMatches(a, r.artistName));
     const isOriginal = artistMatches(original, r.artistName);
     const knownDuration = Number(s.duration) > 0 && Number(r.duration) > 0;
     const delta = knownDuration ? Math.abs(s.duration - r.duration) : Infinity;
-    const conflict = knownDuration && delta > Math.max(20, Number(s.duration) * 0.12);
+    const conflict =
+      (knownDuration && delta > Math.max(20, Number(s.duration) * 0.12)) ||
+      differentEdition(s.title, r.trackName);
     const { timed, noise } = qualityOf(r);
     const savedBonus =
       (r._sharedCache || r._localLibrary) &&
@@ -536,7 +638,7 @@ function prepareRanking(s, queries) {
       (titleRank === 0 ? 140 : titleRank < 0 ? 0 : Math.max(20, 115 - titleRank * 12)) +
       (isOriginal ? 35 : 0) +
       (sameArtist ? 35 : 0) +
-      (direct ? 55 : 0) +
+      (direct ? 55 : feature ? 50 : 0) +
       (timed ? 65 : 0) +
       (knownDuration ? Math.max(-70, 100 - delta * 3) : 0) -
       Math.min(35, noise * 2) +
@@ -546,6 +648,7 @@ function prepareRanking(s, queries) {
       exact,
       titleRank,
       direct,
+      feature,
       sameArtist,
       delta,
       knownDuration,
@@ -597,15 +700,18 @@ function chooseAutoRecord(
     .filter((m) => m.exact && !m.conflict)
     .sort((a, b) => b.score - a.score);
   if (!ranked.length) return;
-  const primary = titleKey(queries[0]),
+  const primary = searchTitleKey(queries[0]),
     generic = /^[a-z0-9]{1,12}$/i.test(primary) || Array.from(primary).length <= 2;
   const close = (m) => m.knownDuration && m.delta <= Math.max(8, Number(s.duration) * 0.035);
   const acceptable = (m) => {
     if (m.titleRank !== 0 && (!m.direct || !close(m))) return false;
+    if (m.r.source === 'lyrics.ovh') return false;
     if (m.direct) return true;
+    if (m.feature && !strict && !generic && m.timed) return true;
     if (m.isOriginal) {
-      if (generic && s.artist && !m.cover && !artistMatches(s.artist, trustedHint(s, queries)))
-        return false;
+      const hint = trustedHint(s, queries);
+      if (s.artist && !m.cover && !normalized(s.title).includes(normalized(hint))) return false;
+      if (generic && s.artist && !m.cover && !artistMatches(s.artist, hint)) return false;
       return true;
     }
     if (m.sameArtist && !generic) return true;
@@ -761,8 +867,10 @@ async function findRemote(s, force = false) {
   const controller = requestController;
   remoteSearchPending = true;
   const valid = () => g === syncRequest && sg === searchGeneration && k === remoteKey && auto.checked;
-  ui.query.value = queriesFor(s)[0] || s.title;
-  ui.artist.value = preferredArtist(s, queriesFor(s)) || s.artist;
+  const q = queriesFor(s);
+  ui.query.value = q[0] || s.title;
+  ui.artist.value = preferredArtist(s, q) || s.artist;
+  offerAlternateTitles([]);
   sourceLinks(ui.query.value, ui.artist.value);
   $('import-current').disabled = false;
   ui.results.replaceChildren();
@@ -772,7 +880,7 @@ async function findRemote(s, force = false) {
   const saved =
     !force &&
     (manualSaved ||
-      (cached && hasTimedLyrics(cached) && chooseAutoRecord([cached], s, queriesFor(s), { strict: true })
+      (cached && hasTimedLyrics(cached) && chooseAutoRecord([cached], s, q, { strict: true })
         ? cached
         : null));
   if (saved && (manualSaved || !saved.syncedLyrics || hasTimedLyrics(saved))) {
@@ -787,7 +895,6 @@ async function findRemote(s, force = false) {
   startLyricSearch(s.title, s.artist, sg);
   ui['track-status'].textContent = '正在搜尋目前播放的歌曲…';
   try {
-    const q = queriesFor(s);
     const { records: ranked, errors } = await searchSources(
       s,
       q,
@@ -800,6 +907,7 @@ async function findRemote(s, force = false) {
     if (!valid()) return;
     resultsList(ranked);
     const choice = displayChoice(ranked, s, q);
+    if (!choice || choice.provisional) offerAlternateTitles(q, ui.artist.value);
     if (choice) {
       const best =
         choice.provisional || (force && manualSaved) || (s.source === 'android' && !s.duration)

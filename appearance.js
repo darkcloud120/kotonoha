@@ -44,7 +44,7 @@
   const brand = document.querySelector('.brand small');
   function version() {
     const mobile = root.dataset.androidSeek === '1' || /Android/i.test(brand.textContent);
-    const label = mobile ? 'KOTONOHA / 1.2.0-rc.1 · Android' : 'KOTONOHA / 1.2.0-rc.1';
+    const label = mobile ? 'KOTONOHA / 1.2.0-rc.2 · Android' : 'KOTONOHA / 1.2.0-rc.2';
     if (brand.textContent !== label) brand.textContent = label;
   }
   const observer = new MutationObserver(version);

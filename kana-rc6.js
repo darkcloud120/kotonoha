@@ -46,13 +46,73 @@ const thingReading = [
   'やっつ',
   'ここのつ',
 ];
+const days = [
+  '',
+  '',
+  'ふつか',
+  'みっか',
+  'よっか',
+  'いつか',
+  'むいか',
+  'なのか',
+  'ようか',
+  'ここのか',
+  'とおか',
+];
+function counterSound(n, unit) {
+  const base = numberReading(n);
+  const last = n % 10;
+  if (unit === '時' || unit === '時間') {
+    if (n > 24 && unit === '時') return '';
+    const h =
+      n === 0
+        ? 'れい'
+        : last === 4
+          ? base.slice(0, -2) + 'よ'
+          : last === 7
+            ? base.slice(0, -2) + 'しち'
+            : last === 9
+              ? base.slice(0, -3) + 'く'
+              : base;
+    return h + (unit === '時間' ? 'じかん' : 'じ');
+  }
+  if (!n) return '';
+  if (unit === '月' && n <= 12) return ({ 4: 'し', 7: 'しち', 9: 'く' }[n] || base) + 'がつ';
+  if (unit === '日中') return n === 1 ? 'いちにちじゅう' : '';
+  if (unit === '日' && n >= 2 && n <= 31) {
+    return (
+      days[n] ||
+      {
+        14: 'じゅうよっか',
+        17: 'じゅうしちにち',
+        19: 'じゅうくにち',
+        20: 'はつか',
+        24: 'にじゅうよっか',
+        27: 'にじゅうしちにち',
+        29: 'にじゅうくにち',
+      }[n] ||
+      base + 'にち'
+    );
+  }
+  if (!['分', '本', '歩'].includes(unit) || n >= 100) return '';
+  const contracted =
+    last === 0
+      ? base.slice(0, -3) + 'じゅっ'
+      : [1, 6, 8].includes(last)
+        ? base.slice(0, -1) + 'っ'
+        : base;
+  if (unit === '歩') return contracted + ([0, 1, 3, 6, 8].includes(last) ? 'ぽ' : 'ほ');
+  if (unit === '本')
+    return contracted + (last === 3 ? 'ぼん' : [0, 1, 6, 8].includes(last) ? 'ぽん' : 'ほん');
+  return contracted + ([0, 1, 3, 4, 6, 8].includes(last) ? 'ぷん' : 'ふん');
+}
 function counterSpans(text) {
   const out = [];
   const put = (m, r) => {
     if (r) out.push({ start: m.index, end: m.index + m[0].length, reading: r });
   };
   for (const m of text.matchAll(
-    /(?<![\d０-９一二三四五六七八九十百千万億兆零〇第.,．，])([0-9０-９]{1,4})(人|年|回|秒|歳)(?![称前組])/gu
+    /(?<![\d０-９一二三四五六七八九十百千万億兆零〇第.,．，])([0-9０-９]{1,4})(人|年|回|秒|歳)(?![称前組]|三脚)/gu
   )) {
     const n = Number(m[1].normalize('NFKC')),
       unit = m[2],
@@ -90,16 +150,29 @@ function counterSpans(text) {
   )) {
     const n = Number(m[1].normalize('NFKC'));
     if (m[0].endsWith('称')) put(m, (n === 1 ? 'いち' : 'に') + 'にんしょう');
-    else if (n === 1) put(m, 'いちにんまえ');
+    else put(m, n === 1 ? 'いちにんまえ' : 'ににんまえ');
   }
-  for (const m of text.matchAll(/(?<![\d０-９一二三四五六七八九十百千万億兆零〇第])([1-9１-９])つ/gu))
+  for (const m of text.matchAll(
+    /(?<![\d０-９一二三四五六七八九十百千万億兆零〇第.,．，])[2２]人(?:組|三脚)/gu
+  ))
+    put(m, m[0].endsWith('組') ? 'ふたりぐみ' : 'ににんさんきゃく');
+  for (const m of text.matchAll(
+    /(?<![\d０-９一二三四五六七八九十百千万億兆零〇第.,．，])([1-9１-９])つ/gu
+  ))
     out.push({
       start: m.index,
       end: m.index + 1,
       reading: thingReading[Number(m[1].normalize('NFKC'))].slice(0, -1),
       numeric: true,
     });
-  return out;
+  for (const m of text.matchAll(
+    /(?<![\d０-９一二三四五六七八九十百千万億兆零〇第.,．，])([0-9０-９]{1,3})(時間|時(?!間|代|点)|分(?!割|析|別|の[0-9０-９一二三四五六七八九十])|日中|日(?!中|本|光|常)|月(?!間)|本(?!気|当)|歩(?!道))/gu
+  )) {
+    const n = Number(m[1].normalize('NFKC'));
+    if (m[2] === '日' && n === 1 && /[0-9０-９]月$/u.test(text.slice(0, m.index))) put(m, 'ついたち');
+    else put(m, counterSound(n, m[2]));
+  }
+  return out.sort((a, b) => a.start - b.start);
 }
 const readingNeeded = (t) => kanji.test(t) || counterSpans(t).length > 0;
 function inlineSpans(text) {
@@ -137,6 +210,14 @@ function normalSpans(text, tokens) {
   }
   return out;
 }
+function readingTitle(value) {
+  return withoutCredits(value)
+    .replace(
+      /\s*(?:\((?:instrumental|off vocal|cover|official mv|[^()]*remix)\)|-\s*[^-]*remix\s*-?)\s*$/iu,
+      ''
+    )
+    .trim();
+}
 function ruleSpans(text, record, kind = 'all') {
   const out = [];
   const add = (re, reading) => {
@@ -149,21 +230,72 @@ function ruleSpans(text, record, kind = 'all') {
   };
   // No overrides in counters such as 十一人 or compounds 一人称/一人前.
   if (kind !== 'song')
-    add(/(?<![一二三四五六七八九十百千万億兆零〇0-9０-９第])(?:一人|二人)(?![称前組])/gu, (b) =>
-      b === '一人' ? 'ひとり' : 'ふたり'
+    add(
+      /(?<![一二三四五六七八九十百千万億兆零〇0-9０-９第])(?:一人(?![称前組])|二人(?![称前組]|三脚))/gu,
+      (b) => (b === '一人' ? 'ひとり' : 'ふたり')
     );
   if (kind !== 'song') {
     add(/(?<![\p{Script=Han}])二十歳(?![\p{Script=Han}])/gu, 'はたち');
     add(/(?<![\p{Script=Han}])一昨日(?![\p{Script=Han}])/gu, 'おととい');
+    add(/(?<![一二三四五六七八九十百千万億兆零〇0-9０-９第])二人組/gu, 'ふたりぐみ');
     add(/七変化/gu, 'しちへんげ');
+    // Context, not a global replacement of homographs.
+    add(/(?<![一二三四五六七八九十百千万億兆零〇第])一日中(?![\p{Script=Han}])/gu, 'いちにちじゅう');
+    add(/(?<![一二三四五六七八九十百千万億兆零〇])一歩(?!堂)/gu, 'いっぽ');
+    add(/(?<![\p{Script=Han}])二人三脚/gu, 'ににんさんきゃく');
+    add(
+      /(?<=君の|僕の|私の|あなたの|きみの|ぼくの|わたしの|ずっと|すぐ)[側傍](?=に|で|へ|を|から|まで|$)|(?<![\p{Script=Han}])[側傍](?=に(?:い|居|寄|来|おい|置|いて))/gu,
+      'そば'
+    );
+    add(
+      /(?<![\p{Script=Han}])人気(?=(?:の|が)(?:ない|無い|なくなった)\s*(?:街|駅|道|路地|廊下|公園|教室|校舎|海辺|夜道|ホーム))/gu,
+      'ひとけ'
+    );
+    add(/辛(?=い(?:カレー|料理|ラーメン|食べ物|唐辛子|スープ))/gu, 'から');
+    add(/(?<![\p{Script=Han}])大勢(?=の(?:人|友|仲間|客)|で)/gu, 'おおぜい');
+    add(/(?<![\p{Script=Han}])宝物(?![\p{Script=Han}])/gu, 'たからもの');
+    add(/(?<![一二三四五六七八九十百千万億兆零〇0-9０-９第])一番星/gu, 'いちばんぼし');
+    add(/(?<![一二三四五六七八九十百千万億兆零〇0-9０-９第])一粒(?![\p{Script=Han}])/gu, 'ひとつぶ');
+    add(/(?<![\p{Script=Han}])変(?=わ[っらりるれろ])/gu, 'か');
+    add(/(?<![\p{Script=Han}])重(?=な[っらりるれろ])/gu, 'かさ');
+    add(/(?<![\p{Script=Han}])人(?=を(?:信じ|愛し|待|想|好き))/gu, 'ひと');
+    add(/手繰(?=[っらりるれろ])/gu, 'たぐ');
+    add(/(?<![\p{Script=Han}])着(?=くず[すしせさ])/gu, 'き');
+    add(/(?<![\p{Script=Han}])放(?=と[うぅ])/gu, 'はな');
+    add(/(?<![\p{Script=Han}])土(?=も光)/gu, 'つち');
+    add(/罰(?=ゲーム)/gu, 'ばつ');
+    add(/(?<![\p{Script=Han}])君(?=[にがもへをとのは]|だけ|から|なら)/gu, 'きみ');
+    add(/(?<![\p{Script=Han}])愛(?=し(?:て|た|ます))/gu, 'あい');
+    add(/(?<=見せ|笑い|抱き|分け|語り|認め|愛し|支え|信じ|助け)合(?=[いうえおっわ])/gu, 'あ');
+    add(/然(?=うし)/gu, 'そ');
+    add(/燃(?=ゆる)/gu, 'も');
+    add(/出(?=でよ)/gu, 'い');
+    add(/幸(?=あれ)/gu, 'さち');
+    add(/圧(?=を?かけ)/gu, 'あつ');
+    add(/稲荷寿司/gu, 'いなりずし');
   }
-  const title = String(record?.trackName || '').normalize('NFKC');
-  if (kind !== 'common' && /^星降る海(?:$|\s*[-(（～~])/u.test(title))
+  if (kind === 'common') return out;
+  const title = readingTitle(record?.trackName);
+  if (title === '花に雨を、君に歌を' || title === '花に雨を君に歌を') {
+    add(/(?<=雨の)音(?=と)/gu, 'ね');
+    add(/(?<![\p{Script=Han}])詩(?=に)/gu, 'うた');
+    add(/景色(?=は)/gu, 'せかい');
+    add(/(?<![\p{Script=Han}])明日(?![\p{Script=Han}])/gu, 'あす');
+    add(/(?<=る)詞(?=も)/gu, 'し');
+    add(/(?<=の)夜(?=に奏)/gu, 'よ');
+  }
+  if (title === '星座になれたら') add(/(?<=線\s{0,3})解(?=かな)/gu, 'ほど');
+  if (title === '泥中に咲く') {
+    add(/濁世/gu, 'じょくせ');
+    add(/身体(?=を)/gu, 'からだ');
+  }
+  if (title === '残酷な天使のテーゼ') add(/(?<![\p{Script=Han}])宇宙(?=を)/gu, 'そら');
+  if (/^星降る海(?:$|\s*[-(（～~])/u.test(title))
     add(/(?<![\p{Script=Han}])宙(?![\p{Script=Han}])/gu, 'そら');
-  if (kind !== 'common' && /^キラキラだとか夢だとか(?:$|[\s~～(（])/u.test(title))
+  if (/^キラキラだとか夢だとか(?:$|[\s~～(（])/u.test(title))
     add(/(?<=["“「『])音楽(?=["”」』])|音楽(?=["”」』]?\s*という)/gu, 'きずな');
   // Track-scoped pronunciation dictionary, not a copy of the song lyrics.
-  if (kind !== 'common' && /^おにけもだんす$/u.test(title.trim())) {
+  if (/^おにけもだんす$/u.test(title.trim())) {
     const overrides = {
       電気通信網: 'いんたーねっと',
       超課金伝書鳩: 'すーぱーちゃっと',
@@ -177,13 +309,18 @@ function ruleSpans(text, record, kind = 'all') {
       神仏: 'かみほとけ',
       仮想: 'ばーちゃる',
       現世: 'りある',
-      天晴: 'あっぱれ',
       大好: 'だいす',
       凸: 'とつ',
     };
     for (const [word, reading] of Object.entries(overrides))
       add(new RegExp(word === '大好' ? '大好(?=こ)' : word, 'gu'), reading);
     add(/(?<![\p{Script=Han}])余(?![\p{Script=Han}])/gu, 'よ');
+    add(/天晴(?=れ)/gu, 'あっぱ');
+    add(/天晴(?!れ)/gu, 'あっぱれ');
+    add(/(?<=も)獣(?=も)/gu, 'けもの');
+    add(/(?<=を)行(?=け)/gu, 'ゆ');
+    add(/(?<![\p{Script=Han}])柵(?=は)/gu, 'さく');
+    add(/(?<=の)後(?=には)/gu, 'あと');
     add(/(?<!大)好(?=こ|る)/gu, 'す');
   }
   return out;
@@ -268,7 +405,7 @@ function matchChars(text) {
   }
   return { key: chars.join(''), indices };
 }
-function referenceMap(rawRows, currentRows) {
+function referenceMap(rawRows, currentRows, { excerpt = false, sameRecording = false } = {}) {
   const current = currentRows
     .map((raw) => {
       const text = displayLyric(raw);
@@ -282,6 +419,29 @@ function referenceMap(rawRows, currentRows) {
     })
     .filter((x) => x.key);
   if (!current.length || !other.length) return new Map();
+  // Short excerpts are enabled only for explicit user imports. Require exact,
+  // unique, complete lines, and never apply a fragment to a repeated chorus.
+  if (excerpt && other.length <= 3 && other.length < current.length) {
+    const out = new Map();
+    for (const row of other) {
+      if (!row.spans.length) continue;
+      const hits = current.filter((v) => compactKanaText(v.text) === compactKanaText(row.text));
+      if (hits.length !== 1 || out.has(compactKanaText(row.text))) return new Map();
+      out.set(
+        compactKanaText(row.text),
+        row.spans.map((s) => ({
+          start: compactKanaText(row.text.slice(0, s.start)).length,
+          end: compactKanaText(row.text.slice(0, s.end)).length,
+          reading: s.reading,
+        }))
+      );
+    }
+    if (out.size) return out;
+    if (other.length === 1) return new Map();
+  }
+  // Plain alternate versions cannot supply a ruby. Skip their alignment
+  // entirely. Never promote inferred pronunciations from a different singer.
+  if (!other.some((r) => r.spans.length)) return new Map();
   const windows = (rows) => {
     const out = new Map();
     for (let i = 0; i < rows.length; i++) {
@@ -342,7 +502,19 @@ function referenceMap(rawRows, currentRows) {
   }
   const distinct = new Set(current.map((x) => x.key)),
     matched = new Set([...covered].map((i) => current[i].key));
-  if (matched.size < Math.min(3, distinct.size) || matched.size < Math.ceil(distinct.size * 0.55))
+  // A shorter, explicitly annotated edition can omit verses. Allow a
+  // subset only if it is from the same recording and has several long anchors.
+  const referenceKeys = new Set(other.map((r) => r.key));
+  const anchors = [...referenceKeys].filter((k) => distinct.has(k) && Array.from(k).length >= 6);
+  const subset =
+    sameRecording &&
+    anchors.length >= 3 &&
+    anchors.join('').length >= 24 &&
+    anchors.length >= Math.ceil(referenceKeys.size * 0.8);
+  if (
+    !subset &&
+    (matched.size < Math.min(3, distinct.size) || matched.size < Math.ceil(distinct.size * 0.55))
+  )
     return new Map();
   return new Map([...pending].filter(([, v]) => v.length));
 }
@@ -423,12 +595,16 @@ async function findReference(record, g, force = false) {
   const valid = () => g === generation;
   const label = $('ref-status');
   const title = record?.trackName || '';
-  const artist = originalHint(title) || record?.artistName || '';
+  const baseTitle = readingTitle(title);
+  const artist = originalHint(baseTitle) || record?.artistName || '';
   const lookupTitle =
-    aliasesFor(title).find((t) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(t)) || title;
+    aliasesFor(baseTitle).find((t) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(t)) ||
+    withoutCredits(title) ||
+    title;
   const url = $('ref-link');
   const known =
-    titleKey(title) === titleKey('好きだから。')
+    songReadingPage(baseTitle) ||
+    (titleKey(title) === titleKey('好きだから。')
       ? 'https://utaten.com/lyric/ma21063004/'
       : normalized(title) === 'psycho' && /hakos\s*baelz|ハコス[・･ ]?ベールズ/iu.test(artist)
         ? 'https://utaten.com/lyric/hw23050921/'
@@ -438,7 +614,7 @@ async function findReference(record, g, force = false) {
             ? 'https://utaten.com/lyric/sz25120805/'
             : title.startsWith('キラキラだとか夢だとか')
               ? 'https://utaten.com/lyric/ya17021530/'
-              : '';
+              : '');
   url.href =
     known ||
     'https://www.google.com/search?' +
@@ -495,24 +671,35 @@ async function findReference(record, g, force = false) {
   const candidates = [];
   const collect = (records) => {
     for (const r of records || []) {
-      if (titleKey(r.trackName) !== titleKey(title)) continue;
+      if (searchTitleKey(r.trackName) !== searchTitleKey(title)) continue;
       for (const text of [r.syncedLyrics, r.plainLyrics]) {
         if (!text) continue;
         const m = referenceMap(
           parseLyrics(text).map((l) => l.text),
-          raw
+          raw,
+          {
+            sameRecording:
+              !!artistKey(record.artistName) &&
+              artistKey(record.artistName) === artistKey(r.artistName) &&
+              Number(record.duration) > 0 &&
+              Number(r.duration) > 0 &&
+              Math.abs(record.duration - r.duration) <= 4 &&
+              !differentEdition(record.trackName, r.trackName),
+          }
         );
         if (m.size) candidates.push(m);
       }
     }
   };
   collect([record]);
-  const recent = searchedRecords.get(titleKey(title));
+  const recent = searchedRecords.get(searchTitleKey(title));
   const usableRecent =
     recent &&
     Date.now() - recent.at < 300000 &&
     recent.records.some(
-      (r) => inlineSpans(r.syncedLyrics || '').length || inlineSpans(r.plainLyrics || '').length
+      (r) =>
+        r.source === 'LRCLIB' &&
+        (inlineSpans(r.syncedLyrics || '').length || inlineSpans(r.plainLyrics || '').length)
     );
   if (recent && Date.now() - recent.at < 300000) collect(recent.records);
   let best = combineReferenceMaps(candidates);
@@ -585,21 +772,22 @@ function importReference() {
   }
   const raw = parseLyrics(text).map((l) => l.text),
     current = lines.filter((l) => !l.credit).map((l) => l.text),
-    m = referenceMap(raw, current);
+    m = referenceMap(raw, current, { excerpt: true });
   if (!m.size) {
     $('ref-status').textContent = '沒有足夠的相符原句或括號假名，未套用。';
     return;
   }
   refAbort?.abort();
+  const merged = mergeManualReferences(m, manualReadings);
   refReadings.clear();
   manualReadings.clear();
-  for (const [k, v] of m) {
+  for (const [k, v] of merged) {
     refReadings.set(k, v);
     manualReadings.set(k, v);
   }
   let saved = true;
   try {
-    localStorage.setItem(manualRefPrefix + refIdentity(), JSON.stringify([...m]));
+    localStorage.setItem(manualRefPrefix + refIdentity(), JSON.stringify([...merged]));
   } catch {
     saved = false;
   }
@@ -607,7 +795,7 @@ function importReference() {
     `自訂參考讀音：已對照 ${m.size} 句${saved ? '，已儲存' : '，僅本次開頁'}`;
   $('ref-text').value = '';
   repaintReference();
-  if (saved) findReference(song, generation);
+  if (saved) referenceTask = findReference(song, generation);
 }
 
 // Rich-text paste supports standard ruby and common .ruby/.rb/.rt markup.
@@ -617,7 +805,7 @@ function rubyClipboardText(html) {
   template.innerHTML = html;
   const chunks = [];
   let marked = 0;
-  const getText = (node) => node?.textContent || '';
+
   function visit(node) {
     if (node.nodeType === 3) {
       chunks.push(node.nodeValue);
@@ -628,24 +816,45 @@ function rubyClipboardText(html) {
       const tag = node.tagName;
       if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'IFRAME', 'OBJECT', 'IMG', 'RT', 'RP'].includes(tag)) return;
       if (tag === 'RUBY' || node.classList.contains('ruby')) {
-        const rt = node.querySelector('rt,.rt'),
-          rb = node.querySelector('rb,.rb');
-        let base = getText(rb);
-        if (!base) {
-          const clone = node.cloneNode(true);
-          clone.querySelectorAll('rt,rp,.rt').forEach((n) => n.remove());
-          base = clone.textContent;
+        // Support interleaved base/rt and grouped rb/rt pairs. Reject
+        // ambiguous groupings instead of attaching a first reading to all bases.
+        const clone = node.cloneNode(true);
+        const values = [...clone.querySelectorAll('rt,.rt')].map((rt) =>
+          hira(rt.textContent.trim().normalize('NFC'))
+        );
+        clone.querySelectorAll('rp,.rp,script,style,iframe,object').forEach((el) => el.remove());
+        const bases = [...clone.querySelectorAll('rb,.rb')].map((el) => el.textContent.trim());
+        let pairs = [];
+        if (bases.length === values.length && bases.length > 1) {
+          pairs = bases.map((b, i) => [b, values[i]]);
+        } else {
+          let b = '';
+          for (const child of clone.childNodes) {
+            if (child.matches?.('rt,.rt')) {
+              pairs.push([b.trim(), values[pairs.length]]);
+              b = '';
+            } else b += child.textContent;
+          }
+          if (b.trim()) pairs = [];
         }
-        const reading = hira(getText(rt).trim());
+        clone.querySelectorAll('rt,.rt').forEach((el) => el.remove());
+        const raw = clone.textContent.trim();
         if (
-          /^[\p{Script=Han}々〆ヶ0-9０-９]+$/u.test(base.trim()) &&
-          kanji.test(base.trim()) &&
-          /^[ぁ-ゖー]+$/u.test(reading)
+          pairs.length &&
+          pairs.map(([b]) => b).join('') === raw.replace(/\s/gu, '') &&
+          pairs.every(
+            ([b, r]) =>
+              /^[\p{Script=Han}々〆ヶ0-9０-９]+$/u.test(b) && kanji.test(b) && /^[ぁ-ゖー]+$/u.test(r)
+          )
         ) {
-          chunks.push(base.trim() + '(' + reading + ')');
-          marked++;
-          return;
-        }
+          for (const [b, r] of pairs) {
+            // A delimiter prevents an adjacent unmarked kanji joining this ruby.
+            const explicit = /[\p{Script=Han}々〆ヶ0-9０-９]$/u.test(chunks.at(-1) || '');
+            chunks.push(explicit ? '｜' + b + '《' + r + '》' : b + '(' + r + ')');
+            marked++;
+          }
+        } else chunks.push(raw);
+        return;
       }
       if (tag === 'BR') {
         chunks.push('\n');

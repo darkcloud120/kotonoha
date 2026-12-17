@@ -5,22 +5,22 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#10131c" />
     <title>ことのは · Kotonoha</title>
-    <link rel="stylesheet" href="style.css?v=120rc1" />
-    <script defer src="kana-rc6.js?v=120rc1"></script>
-    <script defer src="app.js?v=120rc1"></script>
-    <script defer src="sources.js?v=120rc1"></script>
-    <script defer src="sync.js?v=120rc1"></script>
-    <script defer src="translate.js?v=120rc1"></script>
-    <script defer src="public-config.js?v=120rc1"></script>
-    <script defer src="polish.js?v=120rc1"></script>
+    <link rel="stylesheet" href="style.css?v=120rc2" />
+    <script defer src="kana-rc6.js?v=120rc2"></script>
+    <script defer src="app.js?v=120rc2"></script>
+    <script defer src="sources.js?v=120rc2"></script>
+    <script defer src="sync.js?v=120rc2"></script>
+    <script defer src="translate.js?v=120rc2"></script>
+    <script defer src="public-config.js?v=120rc2"></script>
+    <script defer src="polish.js?v=120rc2"></script>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
-    <script defer src="release.js?v=120rc1"></script>
-    <script defer src="rc4.js?v=120rc1"></script>
-    <script defer src="rebuild.js?v=120rc1"></script>
-    <link rel="stylesheet" href="extras.css?v=120rc1" />
-    <script defer src="extras.js?v=120rc1"></script>
-    <script defer src="appearance.js?v=120rc1"></script>
-    <script defer src="shared-library.js?v=120rc1"></script>
+    <script defer src="release.js?v=120rc2"></script>
+    <script defer src="rc4.js?v=120rc2"></script>
+    <script defer src="rebuild.js?v=120rc2"></script>
+    <link rel="stylesheet" href="extras.css?v=120rc2" />
+    <script defer src="extras.js?v=120rc2"></script>
+    <script defer src="appearance.js?v=120rc2"></script>
+    <script defer src="shared-library.js?v=120rc2"></script>
   </head>
   <body>
     <header>
@@ -29,7 +29,7 @@
           <button type="button" class="logo" id="logo-tap" aria-label="ことのは圖示"></button
           ><span id="logo-hint" role="status" aria-live="polite" hidden></span>
         </div>
-        <a class="brand-home" href="./">ことのは <small>KOTONOHA / 1.2.0-rc.1</small></a>
+        <a class="brand-home" href="./">ことのは <small>KOTONOHA / 1.2.0-rc.2</small></a>
       </div>
       <div class="header-actions">
         <button id="jump-search" class="ghost" type="button">搜尋</button
@@ -61,6 +61,7 @@
             </button>
           </form>
           <p id="search-status" class="muted" role="status">來源：LRCLIB、LiriQo、lyrics.ovh</p>
+          <div id="search-alternatives" class="muted"></div>
           <div id="results"></div>
           <p id="source-links" class="muted"></p>
           <button id="import-current" class="ghost" disabled>找不到？匯入目前歌曲歌詞</button>
@@ -211,8 +212,7 @@
             <details class="ref-import">
               <summary>匯入參考假名（不修改時間軸）</summary>
               <p class="muted">
-                貼上你有權使用的版本（也支援含 ruby
-                的富文字貼上）；格式例：世界(せかい)の光(ひかり)。可比對不同分行及標點，只套用相符原文的讀音。
+                貼上整首或一至三句不重複的完整原文，可用 世界(せかい)、｜宇宙《そら》 或帶假名的網頁文字。新增的標註會保留其他詞的修正。副歌重複時，請用「修正假名」指定那一行。
               </p>
               <textarea
                 aria-label="參考假名原文"

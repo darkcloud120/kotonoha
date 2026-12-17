@@ -36,6 +36,20 @@ const knownPages = {
     ['UtaTen（含假名）', 'https://utaten.com/lyric/hw24022875/'],
   ],
 };
+// Links and single-word pronunciation hints only, never source lyrics.
+function songReadingPage(title) {
+  const path = new Map([
+    ['きみも悪い人でよかった', 'yb16112320'],
+    ['花に雨を、君に歌を', 'nm21022501'],
+    ['教室に青', 'hw24022875'],
+    ['おにけもだんす', 'mi22092863'],
+    ['星座になれたら', 'ym23010406'],
+    ['泥中に咲く', 'iz19041132'],
+    ['残酷な天使のテーゼ', 'ja00003143'],
+    ['桜ノ雨', 'jb51202069'],
+  ]).get(title);
+  return path ? 'https://utaten.com/lyric/' + path + '/' : '';
+}
 function originalHint(title) {
   const n = titleKey(title);
   return Object.entries(originalHints).find(([t]) => titleKey(t) === n)?.[1] || '';
@@ -73,11 +87,35 @@ function sourceLinks(title, artist) {
     el.append(a, document.createTextNode('　'));
   }
 }
+// Titles offered after an uncertain search become explicit manual searches.
+// No candidate is saved as a playback mapping without confirmation.
+function offerAlternateTitles(queries, artist = '') {
+  const el = $('search-alternatives');
+  el.replaceChildren();
+  const choices = queries
+    .filter((v, i) => i !== 0 || artist)
+    .filter((v) => v.length <= 100 && !/[【】]|covered?\s+by|歌ってみた|official|字幕|歌詞付/iu.test(v))
+    .slice(0, 3);
+  if (!choices.length) return;
+  el.append('試試只用歌名搜尋');
+  for (const v of choices) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ghost';
+    b.textContent = v;
+    b.onclick = () => {
+      ui.query.value = v;
+      ui.artist.value = '';
+      ui.search.requestSubmit();
+    };
+    el.append(b);
+  }
+}
 function liriqoRecords(data, queries) {
   if (!data || data.error) return [];
   const meta = data.metadata || {},
     title = String(meta.title || '');
-  if (!title || !queries.some((q) => titleKey(q) === titleKey(title))) return [];
+  if (!title || !queries.some((q) => searchTitleKey(q) === searchTitleKey(title))) return [];
   const d =
     typeof meta.duration === 'string' && /^\d+:\d+$/.test(meta.duration)
       ? meta.duration.split(':').reduce((a, b) => a * 60 + Number(b), 0)
@@ -131,10 +169,10 @@ let lrCooldown = 0;
 const searchedRecords = new Map();
 const lyricResponses = new Map();
 function rememberSearchRecords(queries, records) {
-  for (const k of new Set(queries.map(titleKey))) {
+  for (const k of new Set(queries.map(searchTitleKey))) {
     searchedRecords.set(k, {
       at: Date.now(),
-      records: records.filter((r) => titleKey(r.trackName) === k),
+      records: records.filter((r) => searchTitleKey(r.trackName) === k),
     });
   }
   while (searchedRecords.size > 40) searchedRecords.delete(searchedRecords.keys().next().value);
@@ -339,7 +377,17 @@ async function searchSources(s, queries, signal, onStatus = () => {}, { allowSav
         normalized(q) !== normalized(title) &&
         /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(q) &&
         queries.includes(q)
-    ) || queries.find((q) => normalized(q) !== normalized(title) && titleKey(q) === titleKey(title));
+    ) ||
+    queries.find(
+      (q) => normalized(q) !== normalized(title) && searchTitleKey(q) === searchTitleKey(title)
+    );
+  // Providers can index punctuation differently. Use one spelling retry
+  // in the existing second round rather than issuing every permutation.
+  const spelling =
+    aliasesFor(title).find((v) => v !== title && normalized(v) === normalized(title)) ||
+    (/[、。・!?！？]/u.test(title) && normalized(title).length >= 4
+      ? title.replace(/[、。・!?！？]/gu, '').trim()
+      : '');
   const durationParam = Number(s.duration) > 0 ? { duration: Math.round(s.duration) } : {};
   const second = [
     lq(
@@ -353,7 +401,8 @@ async function searchSources(s, queries, signal, onStatus = () => {}, { allowSav
     const candidate = queries.find(
       (q) => titleKey(q) !== titleKey(title) && !artistMatches(q, s.artist)
     );
-    if (candidate) second.push(lr({ track_name: candidate }));
+    if (spelling) second.push(lr({ track_name: spelling }));
+    else if (candidate) second.push(lr({ track_name: candidate }));
     else if (primary) second.push(lr({ q: title + ' ' + primary }));
   }
   await phase(second);
@@ -362,7 +411,10 @@ async function searchSources(s, queries, signal, onStatus = () => {}, { allowSav
   const fallback = [];
   const lookupId = lookupVideoId(s);
   if (lookupId) fallback.push(lq({ v: lookupId, fast: '1', ...durationParam }));
-  if (s.source === 'android' && primary) fallback.push(lq({ Q: title, fast: '1', ...durationParam }));
+  // If the platform supplied a distinct Japanese original, give it a
+  // second provider too. With no artist the primary Q lookup already ran.
+  const retryTitle = alt && hintList.includes(alt) ? alt : title;
+  if (primary || retryTitle !== title) fallback.push(lq({ Q: retryTitle, fast: '1', ...durationParam }));
   if (primary && !all().some((r) => titleKey(r.trackName) === titleKey(title))) {
     fallback.push({
       name: 'lyrics.ovh',

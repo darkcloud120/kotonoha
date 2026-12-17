@@ -115,7 +115,7 @@ function stopKanaWorker(reason) {
 }
 function getReadings(texts) {
   if (!kanaWorker) {
-    kanaWorker = new Worker('kana-worker.js?v=120rc1');
+    kanaWorker = new Worker('kana-worker.js?v=120rc2');
     const worker = kanaWorker;
     worker.onmessage = ({ data }) => {
       if (worker !== kanaWorker) return;
@@ -151,11 +151,14 @@ function getReadings(texts) {
 function lyricParts(text) {
   const out = [];
   let cursor = 0;
-  const re = /([\p{Script=Han}々〆ヶ0-9０-９]+)[(（]([ぁ-ゖァ-ヺー\u3099\u309a]+)[)）]/gu;
+  const re =
+    /([\p{Script=Han}々〆ヶ0-9０-９]+)[(（]([ぁ-ゖァ-ヺー\u3099\u309a]+)[)）]|[｜|]?([\p{Script=Han}々〆ヶ0-9０-９]+)《([ぁ-ゖァ-ヺー\u3099\u309a]+)》/gu;
   for (const m of text.matchAll(re)) {
-    if (!kanji.test(m[1])) continue;
+    const base = m[1] || m[3],
+      reading = m[2] || m[4];
+    if (!kanji.test(base)) continue;
     if (m.index > cursor) out.push({ text: text.slice(cursor, m.index) });
-    out.push({ text: m[1], reading: hira(m[2].normalize('NFC')) });
+    out.push({ text: base, reading: hira(reading.normalize('NFC')) });
     cursor = m.index + m[0].length;
   }
   if (cursor < text.length) out.push({ text: text.slice(cursor) });
@@ -738,7 +741,9 @@ ui.search.addEventListener('submit', async (e) => {
   requestController?.abort();
   const valid = () => g === searchGeneration;
   ui.results.replaceChildren();
-  sourceLinks(q, artist);
+  const queries = queriesFor({ title: q, artist });
+  offerAlternateTitles([]);
+  sourceLinks(queries[0] || q, artist);
   ui['search-status'].textContent = '搜尋中…';
   loadedKey = '';
   selectedRecord = null;
@@ -746,7 +751,7 @@ ui.search.addEventListener('submit', async (e) => {
   try {
     const { records, errors } = await searchSources(
       { title: q, artist, duration: 0 },
-      titleQueries(q, artist),
+      queries,
       manualSearchController.signal,
       (m) => {
         if (valid()) ui['search-status'].textContent = m;
@@ -754,7 +759,8 @@ ui.search.addEventListener('submit', async (e) => {
     );
     if (!valid()) return;
     resultsList(records);
-    const choice = displayChoice(records, { title: q, artist, duration: 0 }, titleQueries(q, artist));
+    const choice = displayChoice(records, { title: q, artist, duration: 0 }, queries);
+    if (!choice || choice.provisional) offerAlternateTitles(queries, artist);
     if (choice) {
       const r = {
         ...choice.record,
