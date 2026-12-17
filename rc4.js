@@ -83,7 +83,7 @@ $('native-menu').onclick = () => {
 };
 
 $('ref-retry').onclick = () => {
-  if (song) findReference(song, generation, true);
+  if (song) referenceTask = findReference(song, generation, true);
 };
 
 $('ref-import').onclick = importReference;

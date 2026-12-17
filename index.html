@@ -5,22 +5,22 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#10131c" />
     <title>ことのは · Kotonoha</title>
-    <link rel="stylesheet" href="style.css?v=120rc2" />
-    <script defer src="kana-rc6.js?v=120rc2"></script>
-    <script defer src="app.js?v=120rc2"></script>
-    <script defer src="sources.js?v=120rc2"></script>
-    <script defer src="sync.js?v=120rc2"></script>
-    <script defer src="translate.js?v=120rc2"></script>
-    <script defer src="public-config.js?v=120rc2"></script>
-    <script defer src="polish.js?v=120rc2"></script>
+    <link rel="stylesheet" href="style.css?v=120rc3" />
+    <script defer src="kana-rc6.js?v=120rc3"></script>
+    <script defer src="app.js?v=120rc3"></script>
+    <script defer src="sources.js?v=120rc3"></script>
+    <script defer src="sync.js?v=120rc3"></script>
+    <script defer src="translate.js?v=120rc3"></script>
+    <script defer src="public-config.js?v=120rc3"></script>
+    <script defer src="polish.js?v=120rc3"></script>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
-    <script defer src="release.js?v=120rc2"></script>
-    <script defer src="rc4.js?v=120rc2"></script>
-    <script defer src="rebuild.js?v=120rc2"></script>
-    <link rel="stylesheet" href="extras.css?v=120rc2" />
-    <script defer src="extras.js?v=120rc2"></script>
-    <script defer src="appearance.js?v=120rc2"></script>
-    <script defer src="shared-library.js?v=120rc2"></script>
+    <script defer src="release.js?v=120rc3"></script>
+    <script defer src="rc4.js?v=120rc3"></script>
+    <script defer src="rebuild.js?v=120rc3"></script>
+    <link rel="stylesheet" href="extras.css?v=120rc3" />
+    <script defer src="extras.js?v=120rc3"></script>
+    <script defer src="appearance.js?v=120rc3"></script>
+    <script defer src="shared-library.js?v=120rc3"></script>
   </head>
   <body>
     <header>
@@ -29,7 +29,7 @@
           <button type="button" class="logo" id="logo-tap" aria-label="ことのは圖示"></button
           ><span id="logo-hint" role="status" aria-live="polite" hidden></span>
         </div>
-        <a class="brand-home" href="./">ことのは <small>KOTONOHA / 1.2.0-rc.2</small></a>
+        <a class="brand-home" href="./">ことのは <small>KOTONOHA / 1.2.0-rc.3</small></a>
       </div>
       <div class="header-actions">
         <button id="jump-search" class="ghost" type="button">搜尋</button
@@ -160,6 +160,7 @@
         <div class="reader-tools">
           <div class="reader-title">
             <span>閱讀設定</span>
+            <button id="rebuild-song" type="button" class="ghost" title="重新搜尋歌詞、優先同步版，再重算假名。不呼叫 AI 翻譯。" disabled>↻ 完整重製</button>
             <button aria-controls="reader-options" id="reader-more" class="ghost" aria-expanded="false">
               ⚙ 顯示選項
             </button>
@@ -176,13 +177,15 @@
           </div>
           <button id="confirm-match" class="ghost" hidden>確認這首歌詞</button
           ><button id="see-results" class="ghost" hidden>查看其他候選</button>
+          <p class="muted" id="kana-preview-note" hidden>自動假名預覽中 · <button type="button" id="restore-kana">顯示我的修正</button></p>
+          <p id="rebuild-status" role="status" class="muted"></p>
           <p id="reader-status" class="muted" role="status"></p>
           <details class="reader-options" id="reader-options">
             <summary>歌詞顯示與假名設定</summary>
             <div class="quick-actions">
-              <button id="retranslate">重新翻譯</button><button id="kana-edit">修正假名</button
-              ><button id="rebuild-song">重製這首（不翻譯）</button>
+              <button id="retranslate">重新翻譯</button><button id="kana-edit">修正假名</button>
             </div>
+            <label><input type="checkbox" id="auto-kana-only" /> 只看自動假名（暫時隱藏手動修正及匯入）</label>
             <label><input type="checkbox" id="furigana" checked /> 顯示假名</label
             ><label hidden><input type="checkbox" id="translation" checked /> 顯示繁體中文</label
             ><label><input type="checkbox" id="follow" checked /> 自動捲動</label>

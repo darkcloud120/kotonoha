@@ -428,7 +428,12 @@ function saveRuby(text, t, line) {
     return false;
   }
 }
+$('restore-kana').onclick = () => {
+  $('auto-kana-only').checked = false;
+  $('auto-kana-only').onchange();
+};
 $('kana-edit').onclick = () => {
+  if (!editingKana && $('auto-kana-only').checked) $('restore-kana').click();
   editingKana = !editingKana;
   ui.lyrics.classList.toggle('editing-kana', editingKana);
   $('kana-edit').textContent = editingKana ? '完成修正' : '修正假名';
@@ -466,7 +471,7 @@ ui.lyrics.addEventListener(
       if (!saveRuby(text, [], line)) return readerNote('無法儲存，請確認本機空間。');
       renderSourceLine(line, true);
       queueCenter();
-      addReadings(generation);
+      dictionaryTask = addReadings(generation);
       readerNote('已恢復本句的來源與字典讀音。');
       return;
     }

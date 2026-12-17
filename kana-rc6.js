@@ -218,6 +218,15 @@ function readingTitle(value) {
     )
     .trim();
 }
+function verifiedSongSpans(text, record) {
+  const title = readingTitle(record?.trackName);
+  if (title !== 'おにけもだんす') return [];
+  return [...text.matchAll(/七変化/gu)].map((m) => ({
+    start: m.index,
+    end: m.index + m[0].length,
+    reading: 'しちへんげ',
+  }));
+}
 function ruleSpans(text, record, kind = 'all') {
   const out = [];
   const add = (re, reading) => {
@@ -239,6 +248,16 @@ function ruleSpans(text, record, kind = 'all') {
     add(/(?<![\p{Script=Han}])一昨日(?![\p{Script=Han}])/gu, 'おととい');
     add(/(?<![一二三四五六七八九十百千万億兆零〇0-9０-９第])二人組/gu, 'ふたりぐみ');
     add(/七変化/gu, 'しちへんげ');
+    add(/山桜桃梅/gu, 'ゆすらうめ');
+    add(/梅雨時(?!期)/gu, 'つゆどき');
+    add(/見惚(?=れ)/gu, 'みと');
+    add(/彷徨(?=[うっわえおい])/gu, 'さまよ');
+    add(/(?<=手を)叩(?=[かきくけこい])/gu, 'たた');
+    add(/(?<=昨日)人(?=を)/gu, 'ひと');
+    add(/(?<=あちこち|そこら|ここら|いたるところ|至る所)中(?![学生毒])/gu, 'じゅう');
+    add(/(?<![\p{Script=Han}])金(?=を(?:盗|借|貸|稼|払))/gu, 'かね');
+    add(/(?<![\p{Script=Han}])額(?=[のに]汗)/gu, 'ひたい');
+    add(/(?<![\p{Script=Han}])日(?=が(?:昇|沈|暮|差|射))/gu, 'ひ');
     // Context, not a global replacement of homographs.
     add(/(?<![一二三四五六七八九十百千万億兆零〇第])一日中(?![\p{Script=Han}])/gu, 'いちにちじゅう');
     add(/(?<![一二三四五六七八九十百千万億兆零〇])一歩(?!堂)/gu, 'いっぽ');
@@ -362,9 +381,9 @@ function mergeSpans(text, groups) {
             s = null;
             break;
           }
-          s = { start: h.end, end: s.end, reading: s.reading.slice(r.length) };
+          s = { ...s, start: h.end, end: s.end, reading: s.reading.slice(r.length) };
         } else if (h.end === s.end && h.start > s.start && s.reading.endsWith(h.reading)) {
-          s = { start: s.start, end: h.start, reading: s.reading.slice(0, -h.reading.length) };
+          s = { ...s, start: s.start, end: h.start, reading: s.reading.slice(0, -h.reading.length) };
         } else {
           s = null;
           break;
@@ -587,7 +606,7 @@ function referenceRows(r) {
     ...parseLyrics(r.plainLyrics || '').map((l) => l.text),
   ];
 }
-async function findReference(record, g, force = false) {
+async function findReference(record, g, force = false, freshRecords = []) {
   refAbort?.abort();
   refAbort = null;
   refReadings.clear();
@@ -636,15 +655,14 @@ async function findReference(record, g, force = false) {
   const combined = (map) => mergeManualReferences(manualMap, map);
   const use = (map, status) => {
     if (!valid()) return;
-    const merged = combined(map);
     refReadings.clear();
-    for (const [k, v] of merged) refReadings.set(k, v);
+    for (const [k, v] of map) refReadings.set(k, v);
     label.textContent = (manualMap.size ? `自訂參考 ${manualMap.size} 句・` : '') + status;
     repaintReference();
   };
   if (manualMap.size) {
     use(new Map(), '背景補查其他讀音');
-    if (referenceCoverage(raw, manualMap) >= 1) {
+    if (!force && !$('auto-kana-only').checked && referenceCoverage(raw, manualMap) >= 1) {
       label.textContent = '已載入完整自訂參考讀音';
       return;
     }
@@ -692,7 +710,8 @@ async function findReference(record, g, force = false) {
     }
   };
   collect([record]);
-  const recent = searchedRecords.get(searchTitleKey(title));
+  const recent = !force && searchedRecords.get(searchTitleKey(title));
+  if (force) collect(freshRecords);
   const usableRecent =
     recent &&
     Date.now() - recent.at < 300000 &&
@@ -703,7 +722,8 @@ async function findReference(record, g, force = false) {
     );
   if (recent && Date.now() - recent.at < 300000) collect(recent.records);
   let best = combineReferenceMaps(candidates);
-  const coverage = () => referenceCoverage(raw, combined(best));
+  const coverage = () =>
+    referenceCoverage(raw, force || $('auto-kana-only').checked ? best : combined(best));
   if (best.size) use(best, `已採用網路參考讀音 ${best.size} 句，背景補查中…`);
   if ((force || !usableRecent) && coverage() < 0.95) {
     try {
@@ -736,6 +756,11 @@ async function findReference(record, g, force = false) {
   }
   if (!valid() || controller.signal.aborted) return;
   best = combineReferenceMaps(candidates);
+  if (force && !errors && !best.size) {
+    try {
+      localStorage.removeItem(autoRefPrefix + key);
+    } catch {}
+  }
   if (!errors || best.size) {
     if (best.size || !errors) refCache.set(key, best);
     if (refCache.size > 40) refCache.delete(refCache.keys().next().value);
@@ -752,6 +777,7 @@ async function findReference(record, g, force = false) {
         ? '未找到可對照版本（部分來源未連線）'
         : '未找到可對照的標註版本；使用字典與規則'
   );
+  return errors === 0;
 }
 
 function repaintReference() {
@@ -777,12 +803,11 @@ function importReference() {
     $('ref-status').textContent = '沒有足夠的相符原句或括號假名，未套用。';
     return;
   }
+  if ($('auto-kana-only').checked) $('restore-kana').click();
   refAbort?.abort();
   const merged = mergeManualReferences(m, manualReadings);
-  refReadings.clear();
   manualReadings.clear();
   for (const [k, v] of merged) {
-    refReadings.set(k, v);
     manualReadings.set(k, v);
   }
   let saved = true;

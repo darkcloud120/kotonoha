@@ -33,3 +33,46 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+
+/* Keep the full rebuild and its own progress visible alongside reader options. */
+.reader-tools .reader-title {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  flex-wrap:wrap;
+}
+.reader-title > span { margin-right:auto; }
+#rebuild-song {
+  color:var(--accent);
+  white-space:nowrap;
+  min-height:36px;
+}
+#rebuild-song:disabled {opacity:.58;}
+#rebuild-status {
+  grid-column:1/-1;
+  margin:0;
+  font-size:12px;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+  color: var(--accent);
+}
+#rebuild-status:empty {display:none;}
+#reader-options .quick-actions {grid-template-columns:repeat(2,minmax(0,1fr));}
+@media (max-width:425px) {
+  .reader-title > span {display:none;}
+  .reader-tools .reader-title {justify-content:space-between;}
+  .reader-tools #rebuild-song {min-height:38px;}
+}
+@media (max-height:490px) {
+  .focus-mode #rebuild-status {max-height:2.9em;overflow:auto;}
+}
+
+#kana-preview-note {grid-column:1/-1;margin:0;font-size:12px;}
+#kana-preview-note #restore-kana {padding:3px 6px;font-size:12px;color:var(--accent);background:none;border:0;text-decoration:underline;}
+.annotation-bar, #kana-summary, #translation-summary {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

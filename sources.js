@@ -189,7 +189,7 @@ async function lyricFetch(url, signal, ms, { reuse = false } = {}) {
   if (signal?.aborted) abort();
   const timer = setTimeout(abort, ms);
   try {
-    const res = await fetch(url, { signal: ctrl.signal });
+    const res = await fetch(url, { signal: ctrl.signal, ...(reuse ? {} : { cache: 'no-store' }) });
     if (lr && res.status === 429) {
       const h = res.headers.get('Retry-After'),
         n = h && /^\d+$/.test(h) ? Number(h) * 1000 : Date.parse(h) - Date.now();
@@ -280,12 +280,13 @@ async function searchSources(s, queries, signal, onStatus = () => {}, { allowSav
   const finish = () => {
     alive();
     rememberSearchRecords(queries, all());
-    return {
-      records: all().sort(
-        (a, b) => Number(rank(b).exact) - Number(rank(a).exact) || rank(b).score - rank(a).score
-      ),
-      errors: [...new Set(errors)],
-    };
+    const ordered = all().sort(
+      (a, b) => Number(rank(b).exact) - Number(rank(a).exact) || rank(b).score - rank(a).score
+    );
+    const preferred = best() || preferSynced(ordered.map((r) => ({ r, ...rank(r) })))?.r;
+    const at = ordered.indexOf(preferred);
+    if (at > 0) ordered.unshift(...ordered.splice(at, 1));
+    return { records: ordered, errors: [...new Set(errors)] };
   };
   const lr = (params) => ({
     name: 'LRCLIB',
@@ -406,7 +407,8 @@ async function searchSources(s, queries, signal, onStatus = () => {}, { allowSav
     else if (primary) second.push(lr({ q: title + ' ' + primary }));
   }
   await phase(second);
-  if (best()) return finish();
+  // A plain-text match does not exhaust the title-only or video lookups.
+  if (best() && hasTimedLyrics(best())) return finish();
   // A bounded final round: no sequential 8 + 8 + 3.5 second waterfall.
   const fallback = [];
   const lookupId = lookupVideoId(s);

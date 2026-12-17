@@ -623,10 +623,14 @@ function prepareRanking(s, queries) {
     const isOriginal = artistMatches(original, r.artistName);
     const knownDuration = Number(s.duration) > 0 && Number(r.duration) > 0;
     const delta = knownDuration ? Math.abs(s.duration - r.duration) : Infinity;
+    const { timed, noise } = qualityOf(r);
     const conflict =
+      (timed &&
+        !knownDuration &&
+        Number(s.duration) > 0 &&
+        !validTimeline(parseLyrics(r.syncedLyrics), Number(s.duration))) ||
       (knownDuration && delta > Math.max(20, Number(s.duration) * 0.12)) ||
       differentEdition(s.title, r.trackName);
-    const { timed, noise } = qualityOf(r);
     const savedBonus =
       (r._sharedCache || r._localLibrary) &&
       exact &&
@@ -688,6 +692,25 @@ function equivalent(a, b) {
 function uniqueGroup(rows) {
   return !!rows.length && rows.every((r) => equivalent(rows[0], r) || r === rows[0]);
 }
+// Prefer a usable timeline only within the same recording. A matching name
+// alone must not let a cover, clip, or remix displace the correct lyrics.
+function preferSynced(rows) {
+  const top = rows[0];
+  if (!top || top.timed || !top.exact || top.conflict) return top;
+  const candidate = rows.find(
+    (other) =>
+      other.timed &&
+      other.exact &&
+      !other.conflict &&
+      other.titleRank === top.titleRank &&
+      artistKey(other.r.artistName) &&
+      artistKey(other.r.artistName) === artistKey(top.r.artistName) &&
+      (!other.knownDuration || other.delta <= Math.max(8, Number(other.r.duration) * 0.035)) &&
+      (!(Number(top.r.duration) > 0 && Number(other.r.duration) > 0) ||
+        Math.abs(other.r.duration - top.r.duration) <= Math.max(8, top.r.duration * 0.035))
+  );
+  return candidate || top;
+}
 function chooseAutoRecord(
   records,
   s,
@@ -724,11 +747,12 @@ function chooseAutoRecord(
     );
   };
   const candidates = ranked.filter(acceptable);
-  const best = candidates[0];
+  const best = preferSynced(candidates);
   if (!best) return;
   if (strict && (!best.timed || !close(best) || !best.sameArtist)) return;
   const competitors = ranked.filter(
-    (m) => m.score >= best.score - 25 && m.titleRank === best.titleRank && (m.direct || !best.direct)
+    (m) =>
+      m.score >= candidates[0].score - 25 && m.titleRank === best.titleRank && (m.direct || !best.direct)
   );
   if (!uniqueGroup(competitors)) return;
   return best.r;
@@ -739,7 +763,7 @@ function displayChoice(records, s, queries) {
   return best
     ? { record: best, provisional: false }
     : records.length
-      ? { record: records[0], provisional: true }
+      ? { record: preferSynced(records.map((r) => ({ r, ...rank(r) }))).r, provisional: true }
       : null;
 }
 function versionFor(s) {
@@ -769,7 +793,7 @@ function applyRemote() {
     syncNote +
     (timed ? '｜時間由播放裝置同步。' : '｜此歌詞沒有有效時間戳，不能逐句同步；可重新搜尋或逐句對時。');
 }
-function activateRecord(record, manual = false) {
+function activateRecord(record, manual = false, rebuildProfile = null) {
   if (manual && record._provisional) {
     record = { ...record };
     delete record._provisional;
@@ -781,13 +805,14 @@ function activateRecord(record, manual = false) {
   selectedRecord = record;
   loadedKey = remoteKey;
   const mapping = getMapping(remoteKey);
-  const profileName = mapping?.profile || versionFor(remote);
+  const profileName = rebuildProfile?.name || mapping?.profile || versionFor(remote);
   song = record;
   originalRecord = record;
   let profile = null;
   try {
     profile = JSON.parse(localStorage.getItem(profileKey(profileName)) || 'null');
   } catch {}
+  if (rebuildProfile) profile = rebuildProfile;
   if (!compatibleProfile(profile, record)) profile = null;
   if (profile?.lrc && hasTimedLyrics(record) && !hasTimedLyrics({ syncedLyrics: profile.lrc })) {
     profile = { ...profile, lrc: '' };

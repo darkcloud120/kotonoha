@@ -115,7 +115,7 @@ function stopKanaWorker(reason) {
 }
 function getReadings(texts) {
   if (!kanaWorker) {
-    kanaWorker = new Worker('kana-worker.js?v=120rc2');
+    kanaWorker = new Worker('kana-worker.js?v=120rc3');
     const worker = kanaWorker;
     worker.onmessage = ({ data }) => {
       if (worker !== kanaWorker) return;
@@ -175,19 +175,23 @@ function isCredit(text) {
   );
 }
 function renderSourceLine(l, withDictionary = false) {
-  const display = displayLyric(l.text),
-    manual = typeof correctedTokens === 'function' && correctedTokens(display, l);
+  const display = displayLyric(l.text);
+  const automatic = $('auto-kana-only').checked;
+  const manual = !automatic && typeof correctedTokens === 'function' && correctedTokens(display, l);
   if (manual) return annotated(l.jp, manual, display);
-
   const dictionary = withDictionary ? normalSpans(display, kanaCache.get(display)) : [];
+  // A manually chosen occurrence or imported reference always wins. A verified
+  // performance-specific exception outranks guesses from a different provider.
+  const tagged = (list, source) => list.map((s) => ({ ...s, source }));
   const spans = mergeSpans(display, [
-    referenceFor(display, manualReadings),
-    inlineSpans(l.text),
-    referenceFor(display),
-    ruleSpans(display, song, 'song'),
-    ruleSpans(display, song, 'common'),
-    counterSpans(display),
-    dictionary,
+    tagged(automatic ? [] : referenceFor(display, manualReadings), '自訂參考'),
+    tagged(verifiedSongSpans(display, song), '本曲核對讀音'),
+    tagged(inlineSpans(l.text), '原文標註'),
+    tagged(referenceFor(display), '曲庫參考'),
+    tagged(ruleSpans(display, song, 'song'), '本曲讀音'),
+    tagged(ruleSpans(display, song, 'common'), '語境規則'),
+    tagged(counterSpans(display), '數字量詞'),
+    tagged(dictionary, '日文字典'),
   ]);
   const frag = document.createDocumentFragment();
   let pos = 0,
@@ -196,7 +200,7 @@ function renderSourceLine(l, withDictionary = false) {
     const gap = display.slice(pos, r.start);
     if (readingNeeded(gap)) missing = true;
     frag.append(document.createTextNode(gap));
-    addRuby(frag, display.slice(r.start, r.end), r.reading);
+    addRuby(frag, display.slice(r.start, r.end), r.reading, r.source);
     pos = r.end;
   }
   const tail = display.slice(pos);
@@ -205,9 +209,11 @@ function renderSourceLine(l, withDictionary = false) {
   l.jp.replaceChildren(frag);
   return !missing;
 }
-function addRuby(parent, base, reading) {
+function addRuby(parent, base, reading, source = '手動修正') {
   const r = document.createElement('ruby'),
     rt = document.createElement('rt');
+  r.title = source + ' · ' + reading;
+  r.dataset.source = source;
   r.append(document.createTextNode(base));
   rt.textContent = reading;
   r.append(rt);
@@ -509,6 +515,7 @@ async function addReadings(g) {
     }
   } catch (e) {
     if (valid()) kanaStatus('載入失敗：' + e.message + '；可重試。');
+    return false;
   }
 }
 $('retry-kana').onclick = () => {
@@ -519,12 +526,27 @@ $('retry-kana').onclick = () => {
     kanaCache.delete(displayLyric(l.text));
     for (const p of lyricParts(l.text)) kanaCache.delete(p.text);
   }
-  addReadings(generation);
+  dictionaryTask = addReadings(generation);
 };
 $('translation-summary').onclick = () => {
   openAISettings();
 };
-let referenceTask = Promise.resolve();
+let dictionaryTask = Promise.resolve(),
+  referenceTask = Promise.resolve();
+function startSongReadings(fresh = false, records = []) {
+  if (fresh) {
+    for (const l of lines) kanaCache.delete(displayLyric(l.text));
+  }
+  dictionaryTask = addReadings(generation);
+  referenceTask = findReference(song, generation, fresh, records);
+}
+$('auto-kana-only').onchange = () => {
+  if (!song) return;
+  if ($('auto-kana-only').checked && editingKana) $('kana-edit').click();
+  repaintReference();
+  dictionaryTask = addReadings(generation);
+  $('kana-preview-note').hidden = !$('auto-kana-only').checked;
+};
 let lyricSearchView = null;
 function lyricEmpty(state) {
   const messages = {
@@ -598,6 +620,18 @@ function renderLyricInfo() {
 }
 
 function loadSong(record, profile = null) {
+  const job = window.kotoRebuildActive;
+  const rebuilding = !!job && job.installing === record;
+  if (!rebuilding) {
+    if (job) {
+      job.controller.abort();
+      window.kotoRebuildActive = null;
+      $('rebuild-song').removeAttribute('aria-busy');
+    }
+    $('auto-kana-only').checked = false;
+    $('kana-preview-note').hidden = true;
+    $('rebuild-status').textContent = '';
+  }
   if (tap) cancelTap('已切換歌曲，未儲存對時。');
   lyricSearchView = null;
   ui.lyrics.setAttribute('aria-busy', 'false');
@@ -717,8 +751,8 @@ function loadSong(record, profile = null) {
   updateControls();
   update();
   fillVersionFields();
-  addReadings(generation);
-  referenceTask = findReference(record, generation, !!window.kotoRebuildActive);
+  $('rebuild-song').disabled = rebuilding || !!record.demo || !lines.some((l) => l.text);
+  startSongReadings(rebuilding, rebuilding ? job.records : []);
   if (typeof onAITrackLoaded === 'function') onAITrackLoaded();
   rememberSong();
   refreshCover();
