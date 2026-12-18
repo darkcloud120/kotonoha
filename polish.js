@@ -62,11 +62,17 @@ async function cloudCall(c, path, body, ms = 90000, signal) {
   );
 }
 function paintMode() {
+  const guest = !aiState.config;
+  $('quick-translate').textContent = guest ? '查共用翻譯' : '翻譯這首';
+  const automatic = document.querySelector('[data-mode="auto"]');
+  automatic.hidden = guest;
+  automatic.parentNode.classList.toggle('guest-modes', guest);
+  $('retranslate').hidden = guest;
   for (const b of document.querySelectorAll('[data-mode]'))
     b.setAttribute('aria-pressed', String(b.dataset.mode === readerMode));
   $('mode-hint').textContent = {
     off: '不顯示・不呼叫 AI',
-    cache: '只讀快取，不扣 AI 額度',
+    cache: aiState.config ? '只讀快取，不扣 AI 額度' : '訪客可直接讀取共用翻譯，不用密碼',
     auto: aiState.config ? '新歌曲可能使用 API 額度' : '訪客只讀共用翻譯',
   }[readerMode];
   ui.translation.checked = readerMode !== 'off';
@@ -285,6 +291,14 @@ $('ai-disconnect').onclick = () => {
 };
 $('quick-translate').onclick = () => {
   if (!song || !lyricTexts().length) return readerNote('請先載入歌詞');
+  if (!aiState.config) {
+    if (readerMode === 'off') {
+      readerMode = 'cache';
+      paintMode();
+    }
+    if (anyTranslation()) return readerNote('已顯示這首歌的翻譯。');
+    return readerTrack();
+  }
   if (readerMode === 'off') {
     if (!confirm('開啟中文並翻譯這首？可能使用 API 額度。')) return;
     readerMode = 'cache';
@@ -292,11 +306,6 @@ $('quick-translate').onclick = () => {
   }
   if (anyTranslation()) {
     readerNote('已有翻譯；若想換模型，請按重新翻譯。');
-    return;
-  }
-  if (!aiState.config) {
-    readerNote('訪客可免費讀取已有翻譯；新增翻譯需私人 Worker 設定。');
-    openAISettings();
     return;
   }
   startAI(true);
@@ -422,7 +431,10 @@ function saveAIReading(record, text, t) {
 function saveRuby(text, t, line) {
   if (t.length && !validateRuby(text, t)) return false;
   try {
-    localStorage.setItem(scopedRubyKey(text, line), JSON.stringify(t));
+    localStorage.setItem(
+      scopedRubyKey(text, line),
+      JSON.stringify(t.map((x) => ({ ...x, chosen120: true })))
+    );
     return true;
   } catch {
     return false;

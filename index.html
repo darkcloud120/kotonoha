@@ -5,22 +5,23 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#10131c" />
     <title>ことのは · Kotonoha</title>
-    <link rel="stylesheet" href="style.css?v=120rc3" />
-    <script defer src="kana-rc6.js?v=120rc3"></script>
-    <script defer src="app.js?v=120rc3"></script>
-    <script defer src="sources.js?v=120rc3"></script>
-    <script defer src="sync.js?v=120rc3"></script>
-    <script defer src="translate.js?v=120rc3"></script>
-    <script defer src="public-config.js?v=120rc3"></script>
-    <script defer src="polish.js?v=120rc3"></script>
+    <link rel="stylesheet" href="style.css?v=120final" />
+    <script defer src="kana-rc6.js?v=120final"></script>
+    <script defer src="app.js?v=120final"></script>
+    <script defer src="sources.js?v=120final"></script>
+    <script defer src="sync.js?v=120final"></script>
+    <script defer src="translate.js?v=120final"></script>
+    <script defer src="public-config.js?v=120final"></script>
+    <script defer src="polish.js?v=120final"></script>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
-    <script defer src="release.js?v=120rc3"></script>
-    <script defer src="rc4.js?v=120rc3"></script>
-    <script defer src="rebuild.js?v=120rc3"></script>
-    <link rel="stylesheet" href="extras.css?v=120rc3" />
-    <script defer src="extras.js?v=120rc3"></script>
-    <script defer src="appearance.js?v=120rc3"></script>
-    <script defer src="shared-library.js?v=120rc3"></script>
+    <script defer src="release.js?v=120final"></script>
+    <script defer src="rc4.js?v=120final"></script>
+    <script defer src="reading-library.js?v=120final"></script>
+    <script defer src="rebuild.js?v=120final"></script>
+    <link rel="stylesheet" href="extras.css?v=120final" />
+    <script defer src="extras.js?v=120final"></script>
+    <script defer src="appearance.js?v=120final"></script>
+    <script defer src="shared-library.js?v=120final"></script>
   </head>
   <body>
     <header>
@@ -29,7 +30,7 @@
           <button type="button" class="logo" id="logo-tap" aria-label="ことのは圖示"></button
           ><span id="logo-hint" role="status" aria-live="polite" hidden></span>
         </div>
-        <a class="brand-home" href="./">ことのは <small>KOTONOHA / 1.2.0-rc.3</small></a>
+        <a class="brand-home" href="./">ことのは <small>KOTONOHA / 1.2.0</small></a>
       </div>
       <div class="header-actions">
         <button id="jump-search" class="ghost" type="button">搜尋</button
@@ -47,7 +48,7 @@
           <label class="sync-toggle"
             ><input type="checkbox" id="auto-sync" checked /> 跟隨 YouTube / YouTube Music</label
           >
-          <p id="connection-status" class="muted" role="status">等待播放資訊…</p>
+          <p id="connection-status" class="muted" role="status">電腦請在擴充功能按「授權並連線」，再播放 YouTube 或 YouTube Music。</p>
           <p id="playing-info" class="muted"></p>
           <button id="retry-sync" class="ghost" disabled>重新搜尋目前歌曲</button>
         </section>
@@ -169,7 +170,7 @@
             <div class="mode-area">
               <div class="mode-caption">中文翻譯 <span id="mode-hint"></span></div>
               <div class="mode-switch" role="group" aria-label="翻譯模式">
-                <button data-mode="off">關閉</button><button data-mode="cache">僅已有</button
+                <button data-mode="off">關閉</button><button data-mode="cache">已有翻譯</button
                 ><button data-mode="auto">自動 AI</button>
               </div>
             </div>
@@ -178,6 +179,7 @@
           <button id="confirm-match" class="ghost" hidden>確認這首歌詞</button
           ><button id="see-results" class="ghost" hidden>查看其他候選</button>
           <p class="muted" id="kana-preview-note" hidden>自動假名預覽中 · <button type="button" id="restore-kana">顯示我的修正</button></p>
+          <div id="reading-conflict" hidden class="muted"><span id="conflict-note"></span> <button id="toggle-reading" class="ghost" type="button">顯示舊讀音</button></div>
           <p id="rebuild-status" role="status" class="muted"></p>
           <p id="reader-status" class="muted" role="status"></p>
           <details class="reader-options" id="reader-options">
@@ -208,6 +210,7 @@
             <p class="muted" id="kana-status" role="status">選歌後載入日文字典</p>
             <button id="retry-kana" class="ghost" disabled>重新標註假名</button>
             <p id="ref-status" class="muted" role="status">等待歌曲</p>
+            <p id="reading-sources" class="muted"></p>
             <div class="ref-actions">
               <button id="ref-retry" type="button">重新搜尋讀音</button
               ><a id="ref-link" target="_blank" rel="noopener noreferrer">找 UtaTen 假名版</a>
@@ -333,6 +336,18 @@
         <button data-lib="all">全部</button><button data-lib="favorites">收藏</button
         ><button data-lib="translated">已翻譯</button>
       </div>
+      <details id="reading-tools">
+        <summary>重算全庫假名</summary>
+        <p class="muted">包含未收藏和篩選外的歌曲。只更新本機的自動讀音，保留翻譯、修正、配對與時間軸。不使用 AI。</p>
+        <label><input id="batch-online" type="checkbox" checked /> 查詢網路標註（送出歌名，必要時加歌手）</label>
+        <div class="library-filters">
+          <button type="button" id="batch-start">開始重算</button>
+          <button type="button" id="batch-stop" class="ghost" hidden>暫停</button>
+          <button type="button" id="batch-cancel" class="ghost" hidden>結束</button>
+        </div>
+        <progress id="batch-progress" hidden aria-label="歌曲處理進度"></progress>
+        <p id="batch-note" class="muted" role="status">重算時可關閉歌曲庫，請保持網頁開啟。</p>
+      </details>
       <div id="library-list"></div>
       <section class="song-lottery" aria-label="隨機選歌">
         <button type="button" id="random-song" class="ghost">⚄ 不知道要唱什麼？</button>

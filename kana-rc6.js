@@ -211,21 +211,81 @@ function normalSpans(text, tokens) {
   return out;
 }
 function readingTitle(value) {
-  return withoutCredits(value)
+  const clean = withoutCredits(value)
+    .replace(/[\u200b\u2060\ufeff]/gu, '')
     .replace(
       /\s*(?:\((?:instrumental|off vocal|cover|official mv|[^()]*remix)\)|-\s*[^-]*remix\s*-?)\s*$/iu,
       ''
     )
     .trim();
+  if (
+    /^(?:おにけもだんす|onikemo\s*dance|onikemo\s*dansu)$/iu.test(clean) ||
+    (clean.includes('おにけもだんす') && titleQueries(clean)[0] === 'おにけもだんす')
+  )
+    return 'おにけもだんす';
+  return clean;
 }
+const targetReading = /七[\s\u200b\ufeff]*[変變][\s\u200b\ufeff]*化/u;
 function verifiedSongSpans(text, record) {
-  const title = readingTitle(record?.trackName);
-  if (title !== 'おにけもだんす') return [];
-  return [...text.matchAll(/七変化/gu)].map((m) => ({
+  if (!targetReading.test(text) || readingTitle(record?.trackName) !== 'おにけもだんす') return [];
+  return [...text.matchAll(new RegExp(targetReading.source, 'gu'))].map((m) => ({
     start: m.index,
     end: m.index + m[0].length,
     reading: 'しちへんげ',
   }));
+}
+// Narrow, reversible migration. Keep original bytes; only an old, known
+// conflicting reading at this exact lyric is shadowed. Explicit new edits win.
+let showOldReading = false;
+function resolveReadingConflict(text, items, line, manualTokens) {
+  if (
+    !items?.length ||
+    !targetReading.test(text) ||
+    !/一二三で七[変變]化/u.test(text.replace(/[\s\u200b\ufeff]/gu, '')) ||
+    readingTitle(song?.trackName) !== 'おにけもだんす'
+  )
+    return items;
+  const fragment = (t) =>
+    (manualTokens ? t.surface_form : text.slice(t.start, t.end)).replace(/[\s\u200b\ufeff]/gu, '');
+  const changes = new Map();
+  for (const [i, t] of items.entries()) {
+    if (t.chosen120) continue;
+    const word = fragment(t);
+    if (/七[変變]化$/u.test(word) && t.reading.endsWith('ななへんげ')) {
+      changes.set(t, t.reading.replace(/ななへんげ$/u, 'しちへんげ'));
+    } else if (word === '七' && t.reading === 'なな') {
+      const rest = items.slice(i + 1, i + 3);
+      for (let n = 1; n <= rest.length; n++) {
+        const suffix = rest.slice(0, n);
+        if (
+          suffix.every((x) => !x.chosen120) &&
+          /^[変變]化$/u.test(suffix.map(fragment).join('')) &&
+          suffix.map((x) => x.reading).join('') === 'へんげ'
+        )
+          changes.set(t, 'しち');
+      }
+    }
+  }
+  if (!changes.size) return items;
+  line.oldSource = manualTokens ? '手動修正' : '匯入標註';
+  if (showOldReading) return items;
+  return items.map((t) => (changes.has(t) ? { ...t, reading: changes.get(t), verified120: true } : t));
+}
+function notifyReadings() {
+  const conflict = lines.find((l) => l.oldSource);
+  $('reading-conflict').hidden = !conflict;
+  if (conflict) {
+    $('conflict-note').textContent = showOldReading
+      ? '七変化 · ななへんげ（舊' + conflict.oldSource + '）'
+      : '七変化 · しちへんげ（已保留舊' + conflict.oldSource + '）';
+    $('toggle-reading').textContent = showOldReading ? '使用核對讀音' : '顯示舊讀音';
+  }
+  const counts = new Map();
+  for (const r of ui.lyrics.querySelectorAll('ruby[data-source]')) {
+    const k = r.dataset.source;
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  $('reading-sources').textContent = [...counts].map(([k, n]) => k + ' ' + n + ' 處').join(' · ');
 }
 function ruleSpans(text, record, kind = 'all') {
   const out = [];
@@ -292,6 +352,13 @@ function ruleSpans(text, record, kind = 'all') {
     add(/幸(?=あれ)/gu, 'さち');
     add(/圧(?=を?かけ)/gu, 'あつ');
     add(/稲荷寿司/gu, 'いなりずし');
+    add(/目蓋/gu, 'まぶた');
+    add(/羊雲/gu, 'ひつじぐも');
+    add(/(?<=いつも|思い|言った|予定|望み|狙い)通(?=り)/gu, 'どお');
+    add(/(?<=涙を|涙|笑いを|息を|声を|痛みを)堪(?=え)/gu, 'こら');
+    add(/(?<=音|歌を|音を|曲を|愛を)奏(?=で)/gu, 'かな');
+    add(/(?<![\p{Script=Han}])夜(?=が明け)/gu, 'よ');
+    add(/(?<![\p{Script=Han}])晴(?=る(?:の|風|を|と|に|$))/gu, 'は');
   }
   if (kind === 'common') return out;
   const title = readingTitle(record?.trackName);
@@ -302,6 +369,31 @@ function ruleSpans(text, record, kind = 'all') {
     add(/(?<![\p{Script=Han}])明日(?![\p{Script=Han}])/gu, 'あす');
     add(/(?<=る)詞(?=も)/gu, 'し');
     add(/(?<=の)夜(?=に奏)/gu, 'よ');
+  }
+  if (title === 'キョリ感') add(/側(?=で|に)/gu, 'そば');
+  if (title === '晴る') {
+    add(/晴(?=る)/gu, 'は');
+    add(/土(?=を)/gu, 'つち');
+    add(/春風/gu, 'はるかぜ');
+  }
+  if (title === 'W/X/Y') {
+    add(/洗濯物/gu, 'せんたくもの');
+    add(/弛(?=ま)/gu, 'たゆ');
+    add(/戯(?=れ)/gu, 'たわむ');
+    add(/(?<=[2２二]人)対/gu, 'つい');
+  }
+  if (title === '夜に駆ける') {
+    add(/寂(?=し)/gu, 'さみ');
+    add(/明日/gu, 'あす');
+    add(/溢(?=れ)/gu, 'こぼ');
+  }
+  if (title === 'ただ君に晴れ') {
+    add(/頬/gu, 'ほほ');
+    add(/塵/gu, 'ごみ');
+  }
+  if (title === '好きだから。') {
+    add(/観(?=た|る|て)/gu, 'み');
+    add(/愛(?=し[いく])/gu, 'いと');
   }
   if (title === '星座になれたら') add(/(?<=線\s{0,3})解(?=かな)/gu, 'ほど');
   if (title === '泥中に咲く') {
@@ -399,7 +491,12 @@ function referenceFor(text, map = refReadings) {
   const chars = [];
   for (let i = 0; i < text.length; i++) if (!/\s/u.test(text[i])) chars.push(i);
   return data
-    .map((s) => ({ start: chars[s.start], end: chars[s.end - 1] + 1, reading: s.reading }))
+    .map((s) => ({
+      start: chars[s.start],
+      end: chars[s.end - 1] + 1,
+      reading: s.reading,
+      ...(s.chosen120 ? { chosen120: true } : {}),
+    }))
     .filter((s) => Number.isInteger(s.start) && Number.isInteger(s.end));
 }
 // Match punctuation-insensitive sequences of up to three lines in each version.
@@ -606,7 +703,123 @@ function referenceRows(r) {
     ...parseLyrics(r.plainLyrics || '').map((l) => l.text),
   ];
 }
-async function findReference(record, g, force = false, freshRecords = []) {
+// Always align explicit ruby against the recording. Identical spelling in
+// two songs is insufficient, and an unannotated version cannot cast a vote.
+async function queryAnnotations(
+  record,
+  raw,
+  { signal, force = false, freshRecords = [], online = true, manual = new Map(), partial = () => {} }
+) {
+  const title = record.trackName || '',
+    base = readingTitle(title);
+  const lookup =
+    aliasesFor(base).find((t) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(t)) || base || title;
+  const artist = record.artistName || originalHint(base) || '';
+  const exact = [],
+    other = [],
+    seen = new Set();
+  let errors = 0;
+  const collect = (records) => {
+    for (const r of records || []) {
+      if (
+        !r ||
+        typeof r.trackName !== 'string' ||
+        searchTitleKey(readingTitle(r.trackName)) !== searchTitleKey(base)
+      )
+        continue;
+      if (r !== record && differentEdition(r.trackName, record.trackName)) continue;
+      const same =
+        r === record ||
+        (!!artistKey(record.artistName) &&
+          artistKey(record.artistName) === artistKey(r.artistName) &&
+          Number(record.duration) > 0 &&
+          Number(r.duration) > 0 &&
+          Math.abs(record.duration - r.duration) <= 4);
+      if (
+        !same &&
+        new Set(raw.filter(Boolean)).size < 3 &&
+        artistKey(record.artistName) !== artistKey(r.artistName)
+      )
+        continue;
+      for (const text of [r.syncedLyrics, r.plainLyrics]) {
+        if (typeof text !== 'string' || !text || text.length > 160000 || !/[（(《<]/u.test(text))
+          continue;
+        const key = Number(same) + '/' + text;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const annotated = /<ruby[ >]|class=["']ruby["']/iu.test(text)
+          ? rubyClipboardText(text) || text
+          : text;
+        if (!inlineSpans(annotated).length) continue;
+        const m = referenceMap(
+          parseLyrics(annotated).map((x) => x.text),
+          raw,
+          { sameRecording: same }
+        );
+        if (m.size) (same ? exact : other).push(m);
+      }
+    }
+  };
+  collect([record]);
+  const recent = searchedRecords.get(searchTitleKey(title));
+  const reuseSearch =
+    recent &&
+    Date.now() - recent.at < 30000 &&
+    (!force || freshRecords.some((r) => recent.records.includes(r)));
+  if (force) collect(freshRecords);
+  else if (recent && Date.now() - recent.at < 300000) collect(recent.records);
+  const merged = () => mergeManualReferences(combineReferenceMaps(exact), combineReferenceMaps(other));
+  let map = merged();
+  const enough = () => referenceCoverage(raw, mergeManualReferences(manual, map)) >= 1;
+  if (!online || !lookup || enough()) return { map, errors };
+  if (map.size) partial(map);
+  const request = async (baseURL, params, ms, convert) => {
+    if (signal.aborted) return;
+    if (reuseSearch && recent.lookedUp) {
+      for (const url of recent.lookedUp) {
+        if (!url.startsWith(baseURL)) continue;
+        const q = new URL(url).searchParams;
+        if (
+          Object.entries(params).every(([k, v]) => q.get(k) === v) &&
+          (params.artist || (!q.has('artist') && !q.has('artist_name')))
+        )
+          return;
+      }
+    }
+    try {
+      const d = await lyricFetch(baseURL + new URLSearchParams(params), signal, ms, { reuse: !force });
+      if (signal.aborted) return;
+      collect(convert(d));
+      map = merged();
+      if (map.size) partial(map);
+    } catch {
+      errors++;
+    }
+  };
+  const lr = 'https://lrclib.net/api/search?',
+    lq = 'https://api.liriqo-alfarrizi.my.id/v1/lyrics?';
+  const fromLq = (v) => liriqoRecords(v, [title, lookup]);
+  if (
+    !freshRecords.some(
+      (r) => r.source === 'LRCLIB' && searchTitleKey(r.trackName) === searchTitleKey(lookup)
+    )
+  )
+    await request(lr, { track_name: lookup }, 4500, (d) => (Array.isArray(d) ? d : []));
+  if (!signal.aborted && !enough() && !freshRecords.some((r) => r.source?.startsWith('LiriQo / ')))
+    await request(lq, { Q: lookup, fast: '1' }, 5500, fromLq);
+  if (
+    !signal.aborted &&
+    !enough() &&
+    artist &&
+    Date.now() >= lqCooldown &&
+    !freshRecords.some(
+      (r) => r.source?.startsWith('LiriQo / ') && artistKey(artist) === artistKey(r.artistName)
+    )
+  )
+    await request(lq, { title: lookup, artist, fast: '1' }, 5500, fromLq);
+  return { map, errors };
+}
+async function findReference(record, g, force = false, freshRecords = [], disk = null) {
   refAbort?.abort();
   refAbort = null;
   refReadings.clear();
@@ -616,10 +829,6 @@ async function findReference(record, g, force = false, freshRecords = []) {
   const title = record?.trackName || '';
   const baseTitle = readingTitle(title);
   const artist = originalHint(baseTitle) || record?.artistName || '';
-  const lookupTitle =
-    aliasesFor(baseTitle).find((t) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(t)) ||
-    withoutCredits(title) ||
-    title;
   const url = $('ref-link');
   const known =
     songReadingPage(baseTitle) ||
@@ -652,7 +861,6 @@ async function findReference(record, g, force = false, freshRecords = []) {
     if (Array.isArray(stored)) manualMap = new Map(stored);
   } catch {}
   for (const [k, v] of manualMap) manualReadings.set(k, v);
-  const combined = (map) => mergeManualReferences(manualMap, map);
   const use = (map, status) => {
     if (!valid()) return;
     refReadings.clear();
@@ -667,115 +875,79 @@ async function findReference(record, g, force = false, freshRecords = []) {
       return;
     }
   }
-  if (!force) {
-    try {
-      const saved = JSON.parse(localStorage.getItem(autoRefPrefix + key) || 'null');
-      if (saved && Date.now() - saved.at < 30 * 86400000 && Array.isArray(saved.map)) {
-        const m = new Map(saved.map);
-        use(m, `已載入網路參考讀音 ${m.size} 句`);
-        return;
-      }
-    } catch {}
-  }
-  if (!force && refCache.has(key)) {
-    const m = refCache.get(key);
-    use(m, m.size ? `其他歌詞版本：已對照 ${m.size} 句` : '未找到可對照的標註版本');
-    return;
-  }
-  const controller = new AbortController();
+  const controller = new AbortController(),
+    signal = controller.signal;
   refAbort = controller;
-  label.textContent = '正在搜尋有讀音的其他歌詞版本…';
-  let errors = 0;
-  const candidates = [];
-  const collect = (records) => {
-    for (const r of records || []) {
-      if (searchTitleKey(r.trackName) !== searchTitleKey(title)) continue;
-      for (const text of [r.syncedLyrics, r.plainLyrics]) {
-        if (!text) continue;
-        const m = referenceMap(
-          parseLyrics(text).map((l) => l.text),
-          raw,
-          {
-            sameRecording:
-              !!artistKey(record.artistName) &&
-              artistKey(record.artistName) === artistKey(r.artistName) &&
-              Number(record.duration) > 0 &&
-              Number(r.duration) > 0 &&
-              Math.abs(record.duration - r.duration) <= 4 &&
-              !differentEdition(record.trackName, r.trackName),
-          }
-        );
-        if (m.size) candidates.push(m);
-      }
-    }
-  };
-  collect([record]);
-  const recent = !force && searchedRecords.get(searchTitleKey(title));
-  if (force) collect(freshRecords);
-  const usableRecent =
-    recent &&
-    Date.now() - recent.at < 300000 &&
-    recent.records.some(
+  const live = () => valid() && !signal.aborted;
+  const at = Date.now();
+  let previous = refCache.get(key);
+  const saved = await (disk || automaticReadings.read(key));
+  if (!live()) return false;
+  if (
+    !previous &&
+    Array.isArray(saved.refs) &&
+    Date.now() - saved.refAt < (saved.refs.length ? 30 : 0.25) * 86400000
+  )
+    previous = new Map(saved.refs);
+  const currentMatches = searchedRecords.get(searchTitleKey(title));
+  const newMatch =
+    currentMatches &&
+    Date.now() - currentMatches.at < 30000 &&
+    currentMatches.records.some(
       (r) =>
-        r.source === 'LRCLIB' &&
-        (inlineSpans(r.syncedLyrics || '').length || inlineSpans(r.plainLyrics || '').length)
+        /[（(《<]/u.test((r.plainLyrics || '') + (r.syncedLyrics || '')) &&
+        (inlineSpans(r.plainLyrics || '').length || inlineSpans(r.syncedLyrics || '').length)
     );
-  if (recent && Date.now() - recent.at < 300000) collect(recent.records);
-  let best = combineReferenceMaps(candidates);
-  const coverage = () =>
-    referenceCoverage(raw, force || $('auto-kana-only').checked ? best : combined(best));
-  if (best.size) use(best, `已採用網路參考讀音 ${best.size} 句，背景補查中…`);
-  if ((force || !usableRecent) && coverage() < 0.95) {
-    try {
-      const v = await lyricFetch(
-        'https://lrclib.net/api/search?' + new URLSearchParams({ track_name: lookupTitle }),
-        controller.signal,
-        4500,
-        { reuse: !force }
-      );
-      if (Array.isArray(v)) collect(v);
-    } catch {
-      errors++;
-    }
+  if (!force && previous && !newMatch) {
+    use(
+      previous,
+      previous.size
+        ? '已載入網路參考讀音 ' + previous.size + ' 句'
+        : '未找到可對照的標註版本，使用字典與規則'
+    );
+    return true;
   }
-  if (!valid() || controller.signal.aborted) return;
-  best = combineReferenceMaps(candidates);
-  if (coverage() < 0.95) {
-    try {
-      const q = artist ? { title: lookupTitle, artist, fast: '1' } : { Q: lookupTitle, fast: '1' };
-      const v = await lyricFetch(
-        'https://api.liriqo-alfarrizi.my.id/v1/lyrics?' + new URLSearchParams(q),
-        controller.signal,
-        6500,
-        { reuse: !force }
-      );
-      collect(liriqoRecords(v, [title, lookupTitle]));
-    } catch {
-      errors++;
-    }
-  }
-  if (!valid() || controller.signal.aborted) return;
-  best = combineReferenceMaps(candidates);
-  if (force && !errors && !best.size) {
-    try {
-      localStorage.removeItem(autoRefPrefix + key);
-    } catch {}
-  }
-  if (!errors || best.size) {
-    if (best.size || !errors) refCache.set(key, best);
-    if (refCache.size > 40) refCache.delete(refCache.keys().next().value);
-    if (best.size)
+  label.textContent = '正在搜尋有讀音的其他歌詞版本…';
+  const result = await queryAnnotations(record, raw, {
+    signal,
+    force,
+    freshRecords,
+    manual: force || $('auto-kana-only').checked ? new Map() : manualMap,
+    partial: (m) => {
+      if (live()) use(m, '已對照 ' + m.size + ' 句，補查其他讀音中…');
+    },
+  });
+  if (!live()) return false;
+  const { errors } = result;
+  let best = result.map;
+  if (errors) {
+    if (!previous) {
       try {
-        localStorage.setItem(autoRefPrefix + key, JSON.stringify({ at: Date.now(), map: [...best] }));
+        const legacy = JSON.parse(localStorage.getItem(autoRefPrefix + key) || 'null');
+        if (Array.isArray(legacy?.map)) previous = new Map(legacy.map);
+      } catch {}
+    }
+    if (previous?.size) best = mergeManualReferences(best, previous);
+  } else {
+    cacheReference(key, best);
+    const savedOK = await automaticReadings.write(key, {
+      refs: [...best],
+      refAt: at,
+      ...(force ? { pairs: [] } : {}),
+    });
+    if (!live()) return false;
+    if (force && savedOK)
+      try {
+        localStorage.removeItem(autoRefPrefix + key);
       } catch {}
   }
   use(
     best,
     best.size
-      ? `網路參考讀音：已對照 ${best.size} 句${errors ? '（部分來源未連線）' : ''}`
+      ? '曲庫標註 ' + best.size + ' 句' + (errors ? '（部分來源未連線，保留可用舊標註）' : '')
       : errors
-        ? '未找到可對照版本（部分來源未連線）'
-        : '未找到可對照的標註版本；使用字典與規則'
+        ? '部分來源未連線，使用字典與規則'
+        : '未找到可對照的標註版本，使用字典與規則'
   );
   return errors === 0;
 }
@@ -784,6 +956,7 @@ function repaintReference() {
   for (const l of lines) {
     if (!l.credit && readingNeeded(l.text)) renderSourceLine(l, true);
   }
+  notifyReadings();
   queueCenter();
 }
 function importReference() {
@@ -805,6 +978,7 @@ function importReference() {
   }
   if ($('auto-kana-only').checked) $('restore-kana').click();
   refAbort?.abort();
+  for (const spans of m.values()) for (const span of spans) span.chosen120 = true;
   const merged = mergeManualReferences(m, manualReadings);
   manualReadings.clear();
   for (const [k, v] of merged) {

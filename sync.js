@@ -147,7 +147,7 @@ function aliasesFor(t) {
   return indexedTitles.get(normalized(trimFeature(t))) || [];
 }
 function queriesFor(s) {
-  const base = titleQueries(s.title, s.artist);
+  const base = titleQueries(String(s.title || '').replace(/[\u200b\u2060\ufeff]/gu, ''), s.artist);
   if (!base.length && s.title) base.push(trimFeature(s.title) || s.title);
   const extra = Array.isArray(s.titleHints)
     ? s.titleHints
@@ -395,6 +395,12 @@ function structuralTitles(t, artist = '', original = t) {
     if (coverCredit || artistMatches(who, artist) || artistMatches(tail, artist)) add(decorative[0]);
   }
   // A quoted title followed by cover credits, even without whitespace.
+  // A video title often has no spaces before the credit or its anime tie-in.
+  const credited = cleaned.match(
+    /^(.+?)\s*[/|]\s*[^/|]+?(?:\s+(?:feat(?:uring)?\.?|ft\.?)\s*|\s*\((?:TV\s*)?アニメ)/iu
+  );
+  if (credited && !artistMatches(credited[1], artist) && !/^(?:[a-z]\s*[/|])+[a-z]$/iu.test(cleaned))
+    add(credited[1]);
   const leading = cleaned.match(/^[「『《〈]([^」』》〉]+)[」』》〉]/u);
   if (leading) add(leading[1]);
 
@@ -448,7 +454,7 @@ function hasTimedLyrics(r) {
 }
 function sourceNoise(r) {
   const rows = parseLyrics(r.syncedLyrics || r.plainLyrics || '');
-  return rows.filter((l) => isCredit(l.text) || displayLyric(l.text) !== l.text).length;
+  return rows.filter((l) => isCredit(l.text)).length;
 }
 function cleanArtist(value) {
   return String(value || '')
@@ -643,6 +649,7 @@ function prepareRanking(s, queries) {
       (isOriginal ? 35 : 0) +
       (sameArtist ? 35 : 0) +
       (direct ? 55 : feature ? 50 : 0) +
+      (direct && normalized(s.artist) === normalized(r.artistName) ? 8 : 0) +
       (timed ? 65 : 0) +
       (knownDuration ? Math.max(-70, 100 - delta * 3) : 0) -
       Math.min(35, noise * 2) +
@@ -711,6 +718,21 @@ function preferSynced(rows) {
   );
   return candidate || top;
 }
+function candidateOrder(a, b) {
+  // An unrelated query variant cannot beat an exact main title merely
+  // because it shares the uploader. Keep incompatible editions at the bottom.
+  const tier = (m) => (m.conflict ? -1 : m.titleRank === 0 ? 2 : m.exact ? 1 : 0);
+  return tier(b) - tier(a) || b.score - a.score;
+}
+function uniqueTimedTitle(records, queries, rank) {
+  const key = searchTitleKey(queries[0]);
+  if (/^[a-z0-9]{1,12}$/i.test(key) || Array.from(key).length < 4) return false;
+  const rows = records.map((r) => ({ r, ...rank(r) })).filter((m) => m.titleRank === 0 && !m.conflict);
+  return (
+    uniqueGroup(rows) &&
+    rows.some((m) => m.timed && m.knownDuration && m.delta <= 4 && m.r.source !== 'lyrics.ovh')
+  );
+}
 function chooseAutoRecord(
   records,
   s,
@@ -721,7 +743,7 @@ function chooseAutoRecord(
   const ranked = records
     .map((r) => ({ r, ...rank(r) }))
     .filter((m) => m.exact && !m.conflict)
-    .sort((a, b) => b.score - a.score);
+    .sort(candidateOrder);
   if (!ranked.length) return;
   const primary = searchTitleKey(queries[0]),
     generic = /^[a-z0-9]{1,12}$/i.test(primary) || Array.from(primary).length <= 2;
@@ -747,6 +769,8 @@ function chooseAutoRecord(
     );
   };
   const candidates = ranked.filter(acceptable);
+  if (candidates[0]?.titleRank > 0 && ranked.some((m) => m.titleRank === 0 && close(m) && m.timed))
+    return;
   const best = preferSynced(candidates);
   if (!best) return;
   if (strict && (!best.timed || !close(best) || !best.sameArtist)) return;
@@ -763,7 +787,10 @@ function displayChoice(records, s, queries) {
   return best
     ? { record: best, provisional: false }
     : records.length
-      ? { record: preferSynced(records.map((r) => ({ r, ...rank(r) }))).r, provisional: true }
+      ? {
+          record: preferSynced(records.map((r) => ({ r, ...rank(r) })).sort(candidateOrder)).r,
+          provisional: true,
+        }
       : null;
 }
 function versionFor(s) {

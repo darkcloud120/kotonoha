@@ -47,6 +47,13 @@ function songReadingPage(title) {
     ['泥中に咲く', 'iz19041132'],
     ['残酷な天使のテーゼ', 'ja00003143'],
     ['桜ノ雨', 'jb51202069'],
+    ['キョリ感', 'hw22040524'],
+    ['君の隣は空気が美味しい', 'mi25122322'],
+    ['晴る', 'mi24010501'],
+    ['コガネゾラ', 'mi21081646'],
+    ['ビビデバ', 'hw24032609'],
+    ['可愛くてごめん', 'mi22092649'],
+    ['誇り高きアイドル', 'tt21033007'],
   ]).get(title);
   return path ? 'https://utaten.com/lyric/' + path + '/' : '';
 }
@@ -165,12 +172,14 @@ function liriqoRecords(data, queries) {
   });
 }
 // Shared rate-limit cooldown and a small result cache for background reading lookup.
-let lrCooldown = 0;
+let lrCooldown = 0,
+  lqCooldown = 0;
 const searchedRecords = new Map();
 const lyricResponses = new Map();
-function rememberSearchRecords(queries, records) {
+function rememberSearchRecords(queries, records, lookedUp = new Set()) {
   for (const k of new Set(queries.map(searchTitleKey))) {
     searchedRecords.set(k, {
+      lookedUp,
       at: Date.now(),
       records: records.filter((r) => searchTitleKey(r.trackName) === k),
     });
@@ -182,6 +191,8 @@ async function lyricFetch(url, signal, ms, { reuse = false } = {}) {
   const saved = lyricResponses.get(url);
   if (reuse && saved && Date.now() - saved.at < 120000) return saved.data;
   const lr = new URL(url).hostname === 'lrclib.net';
+  const lq = new URL(url).hostname === 'api.liriqo-alfarrizi.my.id';
+  if (lq && Date.now() < lqCooldown) throw Error('LiriQo 暫時限流，稍後重試');
   if (lr && Date.now() < lrCooldown) throw Error('LRCLIB 暫時限流，稍後重試');
   const ctrl = new AbortController(),
     abort = () => ctrl.abort();
@@ -190,10 +201,12 @@ async function lyricFetch(url, signal, ms, { reuse = false } = {}) {
   const timer = setTimeout(abort, ms);
   try {
     const res = await fetch(url, { signal: ctrl.signal, ...(reuse ? {} : { cache: 'no-store' }) });
-    if (lr && res.status === 429) {
+    if ((lr || lq) && res.status === 429) {
       const h = res.headers.get('Retry-After'),
         n = h && /^\d+$/.test(h) ? Number(h) * 1000 : Date.parse(h) - Date.now();
-      lrCooldown = Date.now() + Math.max(30000, Number.isFinite(n) ? n : 60000);
+      const until = Date.now() + Math.max(30000, Number.isFinite(n) ? n : 60000);
+      if (lr) lrCooldown = until;
+      else lqCooldown = until;
     }
     if (res.status === 404) return null;
     if (!res.ok) throw Error('HTTP ' + res.status);
@@ -229,6 +242,7 @@ function lookupVideoId(s) {
   }
 }
 async function searchSources(s, queries, signal, onStatus = () => {}, { allowSaved = true } = {}) {
+  const lookedUp = new Set();
   const records = new Map(),
     errors = [];
   const add = (r) => {
@@ -279,10 +293,8 @@ async function searchSources(s, queries, signal, onStatus = () => {}, { allowSav
     strict = () => chooseAutoRecord(all(), s, queries, { strict: true, rank });
   const finish = () => {
     alive();
-    rememberSearchRecords(queries, all());
-    const ordered = all().sort(
-      (a, b) => Number(rank(b).exact) - Number(rank(a).exact) || rank(b).score - rank(a).score
-    );
+    rememberSearchRecords(queries, all(), lookedUp);
+    const ordered = all().sort((a, b) => candidateOrder(rank(a), rank(b)));
     const preferred = best() || preferSynced(ordered.map((r) => ({ r, ...rank(r) })))?.r;
     const at = ordered.indexOf(preferred);
     if (at > 0) ordered.unshift(...ordered.splice(at, 1));
@@ -301,13 +313,17 @@ async function searchSources(s, queries, signal, onStatus = () => {}, { allowSav
     ms: 8000,
     convert: (data) => liriqoRecords(data, queries),
   });
-  async function phase(tasks) {
+  const durationParam = Number(s.duration) > 0 ? { duration: Math.round(s.duration) } : {};
+  const titleOnly = lq({ Q: title, fast: '1', ...durationParam });
+  let startedSecond = false;
+  async function phase(tasks, overlap = false) {
     alive();
     const c = new AbortController();
     const abort = () => c.abort();
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
     let timer,
+      slowTimer,
       closed = false;
     try {
       await new Promise((resolve) => {
@@ -324,36 +340,48 @@ async function searchSources(s, queries, signal, onStatus = () => {}, { allowSav
           done();
           return;
         }
-        for (const t of tasks)
-          (async () => {
-            try {
-              const data = await (t.run
-                ? t.run(c.signal)
-                : lyricFetch(t.url, c.signal, t.ms, { reuse: allowSaved }));
-              if (!closed) t.convert(data).forEach(add);
-            } catch (e) {
-              if (!closed) errors.push(t.name + ': ' + e.message);
-            } finally {
-              if (closed) return;
-              if (--left === 0) done();
-              else if (strict() && !timer)
-                timer = setTimeout(() => {
-                  if (strict()) done();
-                  else timer = null;
-                }, 180);
+        const launch = async (t) => {
+          try {
+            const data = await (t.run
+              ? t.run(c.signal)
+              : lyricFetch(t.url, c.signal, t.ms, { reuse: allowSaved }));
+            if (!closed) {
+              t.convert(data).forEach(add);
+              if (t.url && !data?.error) lookedUp.add(t.url);
             }
-          })();
+          } catch (e) {
+            if (!closed) errors.push(t.name + ': ' + e.message);
+          } finally {
+            if (closed) return;
+            if (--left === 0) done();
+            else if (strict() && !timer)
+              timer = setTimeout(() => {
+                if (strict()) done();
+                else timer = null;
+              }, 180);
+          }
+        };
+        // Overlap a slow primary lookup without doubling normal requests.
+        if (overlap)
+          slowTimer = setTimeout(() => {
+            if (closed || c.signal.aborted || strict()) return;
+            left++;
+            startedSecond = true;
+            launch(titleOnly);
+          }, 800);
+        for (const t of tasks) launch(t);
       });
     } finally {
+      clearTimeout(slowTimer);
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
       c.abort();
     }
     alive();
   }
-  onStatus('快速搜尋歌名與原唱…');
+  onStatus('先依歌名找同步歌詞…');
   const first = [lr({ track_name: title })];
-  if (primary) first.push(lr({ track_name: title, artist_name: primary }));
+
   if (allowSaved && typeof localSongCandidates === 'function') {
     const local = localSongCandidates(s, queries);
     local.forEach(add);
@@ -363,8 +391,9 @@ async function searchSources(s, queries, signal, onStatus = () => {}, { allowSav
     const shared = sharedSongTask(s, queries);
     if (shared) first.push(shared);
   }
-  await phase(first);
-  if (strict() || (best() && hasTimedLyrics(best()))) return finish();
+  await phase(first, true);
+  if (strict() || (best() && hasTimedLyrics(best())) || uniqueTimedTitle(all(), queries, rank))
+    return finish();
   onStatus('比對其他歌名及備用曲庫…');
   const hintList = Array.isArray(s.titleHints)
     ? s.titleHints
@@ -389,14 +418,13 @@ async function searchSources(s, queries, signal, onStatus = () => {}, { allowSav
     (/[、。・!?！？]/u.test(title) && normalized(title).length >= 4
       ? title.replace(/[、。・!?！？]/gu, '').trim()
       : '');
-  const durationParam = Number(s.duration) > 0 ? { duration: Math.round(s.duration) } : {};
-  const second = [
-    lq(
-      primary
-        ? { title, artist: primary, fast: '1', ...durationParam }
-        : { Q: title, fast: '1', ...durationParam }
-    ),
-  ];
+
+  // The second provider gets a title-only lookup even if the player
+  // supplied an artist. A partial / ambiguous first result merits a tie-break.
+  const second = startedSecond ? [] : [titleOnly];
+  const ambiguous = records.size > 0;
+  const byArtist = primary && lq({ title, artist: primary, fast: '1', ...durationParam });
+  if (ambiguous && primary) second.push(byArtist);
   if (alt) second.push(lr({ track_name: alt }));
   else {
     const candidate = queries.find(
@@ -404,19 +432,24 @@ async function searchSources(s, queries, signal, onStatus = () => {}, { allowSav
     );
     if (spelling) second.push(lr({ track_name: spelling }));
     else if (candidate) second.push(lr({ track_name: candidate }));
-    else if (primary) second.push(lr({ q: title + ' ' + primary }));
+    else if (primary && ambiguous) second.push(lr({ track_name: title, artist_name: primary }));
   }
   await phase(second);
   // A plain-text match does not exhaust the title-only or video lookups.
-  if (best() && hasTimedLyrics(best())) return finish();
+  if ((best() && hasTimedLyrics(best())) || uniqueTimedTitle(all(), queries, rank)) return finish();
   // A bounded final round: no sequential 8 + 8 + 3.5 second waterfall.
   const fallback = [];
   const lookupId = lookupVideoId(s);
   if (lookupId) fallback.push(lq({ v: lookupId, fast: '1', ...durationParam }));
-  // If the platform supplied a distinct Japanese original, give it a
-  // second provider too. With no artist the primary Q lookup already ran.
-  const retryTitle = alt && hintList.includes(alt) ? alt : title;
-  if (primary || retryTitle !== title) fallback.push(lq({ Q: retryTitle, fast: '1', ...durationParam }));
+  if (primary && !ambiguous) fallback.push(byArtist);
+  if (alt && hintList.includes(alt)) fallback.push(lq({ Q: alt, fast: '1', ...durationParam }));
+  const lrArtist = primary && lr({ track_name: title, artist_name: primary });
+  if (
+    lrArtist &&
+    !second.some((t) => t.url === lrArtist.url) &&
+    1 + Number(startedSecond) + second.length + fallback.length < 6
+  )
+    fallback.push(lrArtist);
   if (primary && !all().some((r) => titleKey(r.trackName) === titleKey(title))) {
     fallback.push({
       name: 'lyrics.ovh',
